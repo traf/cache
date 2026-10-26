@@ -1,20 +1,31 @@
-# Cache
+<p align="center">
+  <img src="src/mac/Resources/cache-dark.png" width="88" height="88" alt="Cache">
+</p>
 
-Your Umbrel files, at home on your Mac.
+<h1 align="center">Cache</h1>
 
-Keep selected folders in `~/Cache`. Work offline. Changes sync automatically in both directions through [Syncthing](https://syncthing.net).
+<p align="center">Your Umbrel files, at home on your Mac.</p>
 
-**In development.** Cache is not yet available in the Umbrel App Store. See the [release checklist](docs/release.md).
+<p align="center">
+  <a href="#use">Use</a> ·
+  <a href="#build">Build</a> ·
+  <a href="docs/development.md">Develop</a> ·
+  <a href="SECURITY.md">Privacy</a>
+</p>
 
-## How it works
+Keep selected Umbrel folders in Finder, inside `~/Cache`. Work offline. Changes sync both ways through [Syncthing](https://syncthing.net).
+
+**In development** · Not yet available in the Umbrel App Store. [Release progress →](docs/release.md)
+
+## Use
 
 1. Open Cache on your Mac and approve it through your Umbrel login.
 2. Choose your folders, then select **Start syncing**.
 3. Use your files normally. Deselect a folder to pause it and keep both copies.
 
-Nothing transfers before you start. New folders added directly to `~/Cache` then opt in automatically; new Umbrel folders wait for selection. Existing populated folders are never merged automatically.
+Nothing transfers before you start. After setup, new folders in `~/Cache` sync automatically; new Umbrel folders wait for selection. Existing populated folders are never merged automatically.
 
-**Sync is not a backup.** Edits and deletions travel both ways. Keep an independent backup; saved versions only cover incoming changes.
+Edits and deletions travel both ways. **Keep an independent backup.** Saved versions cover incoming changes only.
 
 ## Build
 
@@ -24,16 +35,12 @@ Requires macOS 14+, Xcode 26+ and Python 3. From the source folder:
 python3 scripts/cache run
 ```
 
-This downloads a checksum-verified engine, builds an unsigned development app and opens it. The companion requires umbrelOS 2.0 or later and a separately prepared [Umbrel package](docs/umbrel.md).
+Downloads the verified engine, builds an unsigned app and opens it. The [Umbrel companion](docs/umbrel.md) requires umbrelOS 2.0+ and a separately prepared package.
 
-## Guide
+## Docs
 
-| Use Cache | Develop Cache |
-| --- | --- |
-| [Folders and recovery](docs/folders.md) | [Development](docs/development.md) |
-| [Ignore rules](docs/ignores.md) | [Architecture](docs/architecture.md) |
-| [Privacy and security](SECURITY.md) | [Release checklist](docs/release.md) |
+[Folders & recovery](docs/folders.md) · [Ignore rules](docs/ignores.md) · [Architecture](docs/architecture.md) · [Verification](docs/verification.md)
 
-## License
+---
 
-Cache's original code is [MIT licensed](LICENSE). Syncthing remains MPL-2.0; its [license and notices](src/sync/engine/NOTICE.md) ship with the engine. Third-party names and artwork retain their owners' rights.
+[MIT](LICENSE) · Syncthing: [MPL-2.0 & notices](src/sync/engine/NOTICE.md). Third-party names and artwork retain their owners' rights.
