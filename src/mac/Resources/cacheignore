@@ -1,0 +1,68 @@
+// Cache ignore rules — edit this file to change what stays on this Mac.
+// Applied inside every selected folder. Uses Syncthing ignore syntax.
+// First match wins. Add exceptions above exclusions: !/path/to/keep
+// Rules exclude transfers; they do not delete existing copies.
+
+// JavaScript dependencies and package-manager caches
+node_modules
+.npm
+.pnpm-store
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+
+// Web framework and compiler caches
+.next
+.nuxt
+.svelte-kit
+.astro
+.angular/cache
+.parcel-cache
+.turbo
+.vite
+.swc
+.cache
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+.vercel/cache
+.vercel/output
+.wrangler/tmp
+
+// Swift, Xcode and Android build intermediates
+.build
+DerivedData
+.gradle
+.kotlin
+.cxx
+.externalNativeBuild
+*.xcuserstate
+
+// Python environments and tool caches
+.venv
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.hypothesis
+.tox
+.nox
+.ipynb_checkpoints
+
+// Generated test and package-manager reports
+.nyc_output
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+// Operating-system metadata
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+
+// Add project-specific output paths below, relative to a selected folder.
+// General names such as build, dist, out, target, cache and vendor stay included.
+// Hidden settings, environment files, lockfiles and source assets stay included.

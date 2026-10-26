@@ -1,0 +1,19 @@
+# Only companion source and required license notices enter the build context.
+**
+!LICENSE
+!src/
+!src/umbrel/
+!src/umbrel/Dockerfile
+!src/umbrel/*.py
+!src/umbrel/web/
+!src/umbrel/web/*.html
+!src/umbrel/web/*.css
+!src/umbrel/web/*.js
+!src/umbrel/web/*.png
+!src/sync/
+!src/sync/engine/
+!src/sync/engine/NOTICE.md
+!.build/
+!.build/engine/
+!.build/engine/LICENSE.txt
+!.build/engine/AUTHORS.txt

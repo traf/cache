@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Cache</title>
+<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/recovery.js" defer></script>
+</head><body><main id="panel">
+<header class="panel-heading">
+<a id="page-back" class="back-link" href="/" aria-label="Back to Cache" hidden>‹</a>
+<img id="page-icon" class="app-icon" src="/icon.png" width="40" height="40" alt="">
+<h1 id="page-title">Connect your Mac</h1>
+</header>
+<p id="error" role="alert" hidden></p>
+<section id="loading"><p>Connecting to your Umbrel…</p></section>
+<section id="start" hidden><p>Open Cache on your Mac to start pairing.</p><a id="open-mac" class="button">Open Cache on this Mac</a></section>
+<section id="pair" hidden><p id="pair-description">Connect to your Home folders.</p>
+<form id="pair-form"><button id="pair-button" type="submit">Allow this Mac</button></form>
+<p id="pair-note" class="caption">Choose what to sync in Cache on your Mac. No files download yet.</p></section>
+<section id="handoff-panel" hidden><p>Opening Cache on your Mac…</p><a id="return" class="button">Open Cache</a></section>
+<section id="paired" class="home-page" hidden>
+<p id="paired-name" class="connection">Mac paired</p>
+<div class="section-heading"><h2>Folders on Umbrel</h2></div>
+<ul id="shared-folders" class="folder-list" aria-label="Folders on Umbrel"></ul>
+<p id="folders-message" class="caption" role="status"></p>
+<p class="caption">Choose offline folders in Cache on your Mac.</p>
+<a id="manage-mac" class="button">Open Cache on Mac</a>
+<a class="navigation-link" href="/recover"><span>Recover files</span><span aria-hidden="true">›</span></a>
+<a id="backup-settings" class="secondary-link">Backup settings ↗</a>
+</section>
+<section id="recovery" hidden aria-labelledby="page-title">
+<p class="page-description">Browse saved versions on Umbrel.</p>
+<fieldset id="recovery-controls">
+<div class="recovery-filters">
+<label class="field-label" for="recovery-folder">Folder</label>
+<select id="recovery-folder"><option value="">All folders</option></select>
+<input id="recovery-search" type="search" placeholder="Search saved files" aria-label="Search saved files">
+<label class="system-filter" for="recovery-system"><span>Show system files</span><input id="recovery-system" type="checkbox" role="switch" switch></label>
+</div>
+<div class="section-heading"><h2>Saved files</h2><span id="recovery-count" class="count" role="status"></span></div>
+<div id="recovery-files" class="file-list" aria-busy="true"></div>
+</fieldset>
+<p id="recovery-message" class="recovery-message" role="status"></p>
+<p class="caption recovery-note">Restored files sync back to selected Macs. File history isn’t a backup.</p>
+</section>
+</main></body></html>

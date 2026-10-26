@@ -1,0 +1,31 @@
+services:
+  app_proxy:
+    environment:
+      APP_HOST: cache_server_1
+      APP_PORT: 8090
+  server:
+    # Intentionally fails closed until a reviewed multi-arch Cache image exists.
+    image: ${APP_CACHE_IMAGE:?Set a reviewed Cache version and multi-arch sha256 digest before installation}
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    stop_grace_period: 30s
+    environment:
+      CACHE_TRUSTED_PROXY: ${GATEWAY_IP:?Umbrel gateway address is required}
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${UMBREL_ROOT}/home:/umbrel-home
+    ports:
+      - "22001:22001/tcp"
+      - "22001:22001/udp"
+      - "21027:21027/udp"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Only sync and local-discovery ports are published. Admin stays on container loopback.
+    # Home is the source catalog. The Mac explicitly selects downloads into ~/Cache.
+    # No Docker socket, other app data or external storage mounts.

@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Rebuild and reopen Cache from any working directory."""
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / ".build/Cache.app"
+
+
+def quit_running_app():
+    if not APP.exists():
+        return
+    # Ask this bundle to quit normally; never force-kill it or its engine.
+    subprocess.run(["/usr/bin/osascript", "-e", """
+on run argv
+    set appPath to item 1 of argv
+    if application appPath is running then
+        tell application appPath to quit
+        repeat 50 times
+            if not (application appPath is running) then return
+            delay 0.1
+        end repeat
+        error "Cache is still running. Quit it, then try cache run again."
+    end if
+end run
+""", str(APP)], check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="cache", description="Cache development commands")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("run", help="Rebuild and reopen the Mac app")
+    version = commands.add_parser("version", help="Check or advance the shared release version")
+    version.add_argument("target", nargs="?", help="patch, minor, major or an explicit newer version")
+    update = commands.add_parser("update", help="Install the latest prepared companion update on Umbrel")
+    update.add_argument("--host", help="SSH destination (defaults to your saved Umbrel)")
+    args = parser.parse_args()
+
+    try:
+        if args.command == "version":
+            from version import main as version_main
+            return version_main([args.target] if args.target else [])
+        if args.command == "update":
+            from remote import update_umbrel
+            return update_umbrel(args.host)
+        quit_running_app()
+        verified = subprocess.run([sys.executable, ROOT / "scripts/fetch-engine.py", "--check"],
+                                  cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if verified.returncode:
+            subprocess.run([sys.executable, ROOT / "scripts/fetch-engine.py"], cwd=ROOT, check=True)
+        subprocess.run([sys.executable, ROOT / "scripts/build.py"], cwd=ROOT, check=True)
+        subprocess.run(["/usr/bin/open", APP, "--args", "--show"], check=True)
+    except subprocess.CalledProcessError as error:
+        return error.returncode
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

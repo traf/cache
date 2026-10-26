@@ -1,0 +1,31 @@
+import SwiftUI
+
+/// All pages fit their content, with scrolling only when the screen requires it.
+/// Navigation and primary actions stay outside the scrolling body.
+struct PanelPage<Header: View, Content: View, Footer: View>: View {
+    let maximumHeight: CGFloat
+    @ViewBuilder var header: () -> Header
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var footer: () -> Footer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            header()
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, CacheTheme.headerInset - CacheTheme.inset)
+                .padding(.top, CacheTheme.headerInset - CacheTheme.inset)
+                .layoutPriority(1)
+            ViewThatFits(in: .vertical) {
+                content().fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    content().frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4).padding(.trailing, 6)
+                }
+                .scrollIndicators(.automatic)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            footer().fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+        }
+        .frame(maxHeight: maximumHeight, alignment: .top)
+    }
+}

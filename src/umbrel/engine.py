@@ -1,0 +1,451 @@
+"""Own one private Syncthing child and only explicitly granted folder roots."""
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+from catalog import Catalog, identity as folder_identity
+import re
+import secrets
+import subprocess
+import tempfile
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import xml.etree.ElementTree as ET
+
+DEVICE_ID = re.compile(r"[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}\Z")
+MAX_FOLDERS = 256
+
+
+class FolderAccessError(ValueError):
+    """A safe, actionable description of a failed folder access check."""
+
+
+def require_folder_access(path):
+    if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+        raise FolderAccessError(f'Cache needs read and write access to “{path.name}” on Umbrel. Check this folder’s permissions.')
+
+
+def valid_name(value):
+    return (isinstance(value, str) and 0 < len(value) <= 60 and value == value.strip()
+            and not value.startswith(".") and not any(c in value for c in "/\\:")
+            and not any(ord(c) < 32 or ord(c) == 127 for c in value))
+
+
+def atomic_json(path, value):
+    descriptor, temporary = tempfile.mkstemp(prefix=".session-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w") as file:
+            json.dump(value, file)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        raise ValueError("The local engine returned an unexpected redirect.")
+
+
+class Engine:
+    def __init__(self, data=Path("/data"), executable="/usr/local/bin/syncthing", grants=None, require_mounts=True, source_root=Path("/umbrel-home")):
+        self.data = data
+        self.home = data / "engine"
+        self.executable = executable
+        self.grants = grants
+        self.source_root = source_root
+        self.require_mounts = require_mounts
+        self.port = 8386
+        self.child = None
+        self.key = None
+        self.device_id = None
+        self.record = None
+        self.lock = threading.RLock()
+        self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        self.problem = None
+        self.catalog_stamp = None
+
+    @staticmethod
+    def home_slot(name):
+        return "home-" + hashlib.sha256(name.encode()).hexdigest()[:32]
+
+    def mounted(self):
+        """Kernel mount roots identify overlapping grants even across separate bind mounts."""
+        entries = {}
+        if self.require_mounts:
+            def unescape(value):
+                return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), value)
+            for line in Path("/proc/self/mountinfo").read_text().splitlines():
+                fields = line.split()
+                entries[unescape(fields[4])] = (fields[2], PurePosixPath(unescape(fields[3])))
+        result = {}
+        if self.grants is None:
+            root = self.source_root
+            if root.is_symlink() or not root.is_dir() or (self.require_mounts and str(root) not in entries):
+                raise ValueError("Home is unavailable. Restore Cache’s Home folder access on Umbrel.")
+            for path in sorted(root.iterdir(), key=lambda p: p.name.casefold()):
+                if path.name.startswith(".") or path.is_symlink() or not path.is_dir():
+                    continue
+                if not valid_name(path.name):
+                    raise ValueError(f"Rename {path.name!r} to a name supported by Cache before syncing.")
+                slot = self.home_slot(path.name)
+                mount_device, mount_root = entries.get(str(root), (root.stat().st_dev, PurePosixPath(root.resolve())))
+                result[slot] = {"path": path, "mount": (mount_device, mount_root / path.name)}
+            if len(result) > MAX_FOLDERS:
+                raise ValueError("Cache supports up to 256 Home folders.")
+            return result
+        for slot, path in self.grants.items():
+            if not path.is_dir() or path.is_symlink():
+                continue
+            if self.require_mounts and str(path) not in entries:
+                continue
+            result[slot] = {"path": path, "mount": entries.get(str(path), (path.stat().st_dev, PurePosixPath(path.resolve())))}
+        return result
+
+    def restore(self):
+        with self.lock:
+            file = self.data / "session.json"
+            if not file.exists():
+                return
+            try:
+                if self.data.is_symlink() or self.home.is_symlink() or not file.is_file() or file.is_symlink() or file.stat().st_mode & 0o077:
+                    raise ValueError("Private configuration permissions need repair.")
+                self.record = json.loads(file.read_text())
+                if self.record.get("version") != 1:
+                    raise ValueError("Unsupported private configuration.")
+                self._read_identity()
+                self._audit()
+                self._start()
+                if self.record.get("catalog"):
+                    Catalog(self).refresh()
+            except FolderAccessError as error:
+                self.stop()
+                self.problem = f"{error} Sync is stopped; existing files remain in place."
+            except Exception:
+                self.stop()
+                self.problem = "Cache could not restore its private configuration or folder grants. Files have been left in place. Restore the original grants before restarting."
+
+    def enable(self, consent):
+        with self.lock:
+            if consent != "yes":
+                raise ValueError("Confirm identity creation and encrypted connections first.")
+            if self.record is not None or self.home.exists():
+                raise ValueError("An identity already exists. Keep its data in place and restart Cache to recover it.")
+            if self.data.is_symlink():
+                raise ValueError("Invalid app data directory.")
+            self.data.mkdir(mode=0o700, exist_ok=True)
+            self.data.chmod(0o700)
+            self.home.mkdir(mode=0o700)
+            environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "STNODEFAULTFOLDER": "1", "STNOUPGRADE": "1"}
+            subprocess.run([self.executable, "generate", f"--home={self.home}", "--gui-user=cache", "--gui-password=-", "--no-port-probing"],
+                           input=secrets.token_urlsafe(32) + "\n", text=True, env=environment, check=True, timeout=20,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            tree = ET.parse(self.home / "config.xml")
+            root = tree.getroot()
+            for folder in list(root.findall("folder")):
+                root.remove(folder)
+            self.device_id = root.find("device").attrib["id"]
+            gui = root.find("gui")
+            gui.set("tls", "false")
+            gui.find("address").text = f"127.0.0.1:{self.port}"
+            options = root.find("options")
+            for key, value in {"globalAnnounceEnabled": "true", "localAnnounceEnabled": "true", "relaysEnabled": "true",
+                               "natEnabled": "false", "urAccepted": "-1", "crashReportingEnabled": "false", "autoUpgradeIntervalH": "0"}.items():
+                element = options.find(key)
+                if element is None:
+                    element = ET.SubElement(options, key)
+                element.text = value
+            for address in list(options.findall("listenAddress")):
+                options.remove(address)
+            for address in ["tcp://0.0.0.0:22001", "quic://0.0.0.0:22001", "dynamic+https://relays.syncthing.net/endpoint"]:
+                ET.SubElement(options, "listenAddress").text = address
+            tree.write(self.home / "config.xml")
+            (self.home / "config.xml").chmod(0o600)
+            self.record = {"version": 1, "deviceID": self.device_id, "installationID": str(uuid.uuid4()), "peer": None, "folders": []}
+            self._save()
+            self._read_identity()
+            self._start()
+
+    def pair(self, device_id, device_name, selected, consent, *, home_catalog=False):
+        with self.lock:
+            if consent != "yes" or not DEVICE_ID.fullmatch(device_id) or not valid_name(device_name):
+                raise ValueError("Confirm the full Mac device ID, a short device name and two-way sync.")
+            if not self.running or self.record is None or device_id == self.device_id or (self.record["peer"] and self.record["peer"]["deviceID"] != device_id):
+                raise ValueError("Cache is already connected to another Mac, or is not ready yet.")
+            self._check_grants()
+            selected = dict(selected)
+            for existing in self.record["folders"]:
+                if existing["slot"] in selected and selected[existing["slot"]] != existing["name"]:
+                    raise ValueError("Keep the names of already shared folders unchanged.")
+                selected[existing["slot"]] = existing["name"]
+            grants = self.mounted()
+            if len(selected) > MAX_FOLDERS or not set(selected).issubset(grants):
+                raise ValueError("The folder list changed. Reopen Cache on Umbrel to refresh it.")
+            if any(not valid_name(name) for name in selected.values()) or len({unicodedata.normalize("NFC", name).casefold() for name in selected.values()}) != len(selected):
+                raise ValueError("Give each folder a different, ordinary name without path separators.")
+            # A new Home entry must not enter the saved catalog if Syncthing
+            # cannot create its native marker and receive changes there.
+            for slot in selected:
+                require_folder_access(grants[slot]["path"])
+            roots = [grants[slot]["mount"] for slot in selected]
+            for index, (device, root) in enumerate(roots):
+                for other_device, other in roots[index + 1:]:
+                    if device == other_device and (root == other or root in other.parents or other in root.parents):
+                        raise ValueError("Folder grants overlap. Choose separate source folders.")
+            config = self.api("config")
+            existing = {folder["id"]: folder for folder in config["folders"] if folder["id"] != Catalog(self).folder_id}
+            if set(existing) != {folder["id"] for folder in self.record["folders"]}:
+                raise ValueError("The engine folder configuration changed. Keep its data in place for recovery.")
+            if not self.record["peer"]:
+                peer = self.api("config/defaults/device")
+                peer.update(deviceID=device_id, name=device_name, addresses=["dynamic"], introducer=False, autoAcceptFolders=False)
+                config["devices"] = [device for device in config["devices"] if device["deviceID"] == self.device_id] + [peer]
+            folders = []
+            metadata = []
+            for slot, name in selected.items():
+                path = grants[slot]["path"]
+                prior = next((f for f in self.record["folders"] if f["slot"] == slot), None)
+                folder_id = prior["id"] if prior else f"cache-{self.record['installationID']}-{slot}"
+                value = existing.get(folder_id)
+                if value is None:
+                    value = self.api("config/defaults/folder")
+                    value.update(id=folder_id, label=name, path=str(path), markerName=".stfolder", type="sendreceive", paused=False,
+                                 devices=[{"deviceID": self.device_id}, {"deviceID": device_id}], fsWatcherEnabled=True,
+                                 minDiskFree={"value": 1, "unit": "%"}, versioning={"type": "simple", "params": {"keep": "5"}})
+                folders.append(value)
+                metadata.append({"id": folder_id, "slot": slot, "name": name, "marker": value["markerName"]})
+            config["folders"] = folders + [f for f in config["folders"] if f["id"] == Catalog(self).folder_id]
+            try:
+                self.api("config", "PUT", config)
+                self.record["peer"] = {"deviceID": device_id, "name": device_name}
+                self.record["folders"] = metadata
+                if home_catalog:
+                    self.record["homeCatalog"] = True
+                self._save()
+            except Exception:
+                self.stop()
+                self.problem = "Pairing could not be saved. Sync has stopped; source files remain in place. Keep Cache’s app data for recovery."
+                raise ValueError(self.problem)
+
+    def pair_home(self, device_id, device_name, consent):
+        # Only an explicit authenticated approval makes the catalog available to this Mac.
+        # The Mac still accepts individual folders before any files transfer.
+        with self.lock:
+            sources = self.mounted()
+            self.pair(device_id, device_name, {slot: value["path"].name for slot, value in sources.items()}, consent, home_catalog=True)
+            Catalog(self).configure()
+
+    def refresh_folder_requests(self):
+        """Check the tiny request file without repeatedly enumerating Home."""
+        with self.lock:
+            if not self.running or self.grants is not None or not self.record or not self.record.get("catalog"):
+                return
+            try:
+                file = self.data / "catalog/mac.json"
+                try:
+                    info = file.lstat()
+                except FileNotFoundError:
+                    return
+                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+                if stamp != self.catalog_stamp:
+                    Catalog(self).refresh()
+                    self.catalog_stamp = stamp
+            except Exception:
+                if not self.problem:
+                    self.problem = "The folder request could not update. Check folder names and access. Existing files remain in place."
+
+    def refresh_home(self):
+        """Offer new Home folders through Syncthing to the already approved Mac."""
+        with self.lock:
+            if not self.running or self.grants is not None or not self.record or not self.record["peer"]:
+                return
+            folders = self.record["folders"]
+            # Existing Home approvals predate the explicit flag. Legacy individual
+            # grants (including an empty old approval) never authorize all of Home.
+            if not (self.record.get("homeCatalog") or (folders and all(f["slot"].startswith("home-") for f in folders))):
+                return
+            try:
+                Catalog(self).configure()
+                Catalog(self).refresh()
+                sources = self.mounted()
+                self._check_grants()
+                if set(sources) - {folder["slot"] for folder in folders}:
+                    peer = self.record["peer"]
+                    self.pair_home(peer["deviceID"], peer["name"], "yes")
+                self.problem = None
+            except FolderAccessError as error:
+                self.problem = str(error)
+            except Exception:
+                # Invalid new entries never rewrite existing mappings. An uncertain
+                # configuration write still stops the engine inside pair().
+                if not self.problem:
+                    self.problem = "The folder list could not update. Check Home folder names and access on Umbrel. Existing files remain in place."
+
+    def export(self):
+        with self.lock:
+            if not self.running or not self.record or not self.record["peer"]:
+                raise ValueError("Confirm a Mac first.")
+            self._check_grants()
+            folders = []
+            for folder in self.record["folders"]:
+                try:
+                    status = self.api("db/status", folder=folder["id"])
+                except urllib.error.HTTPError as error:
+                    if error.code != 404:
+                        raise
+                    status = {}
+                # Browsing must not wait for a full hash scan of every Home folder.
+                size = status.get("globalBytes") if status.get("state") == "idle" and not status.get("pullErrors") else None
+                folders.append({"id": folder["id"], "name": folder["name"], "bytes": size})
+            offer = {"format": "cache-pairing", "version": 1, "deviceID": self.device_id, "deviceName": "Umbrel",
+                     "macDeviceID": self.record["peer"]["deviceID"], "folders": folders}
+            if self.record.get("catalog"):
+                offer["catalogID"] = Catalog(self).folder_id
+            if len(json.dumps(offer, ensure_ascii=False).encode()) > 60_000:
+                raise ValueError("The Home folder list is too large for this version of Cache.")
+            return offer
+
+    def status(self):
+        with self.lock:
+            base = {"engine": "running" if self.running else "notStarted", "deviceID": self.device_id,
+                    "pairedDevice": self.record["peer"] if self.record else None, "problem": self.problem}
+            if self.record and not self.running and not self.problem:
+                base["problem"] = "The sync engine stopped. Files remain available. Restart Cache to retry."
+            if self.running:
+                try:
+                    self._check_grants()
+                except FolderAccessError as error:
+                    self.stop()
+                    self.problem = f"{error} Sync has stopped; existing files remain in place."
+                    base["engine"] = "stopped"
+                    base["problem"] = self.problem
+                except Exception:
+                    self.stop()
+                    self.problem = "A folder grant or engine state could not be verified. Sync has stopped. Restore the original folder grants and restart Cache."
+                    base["engine"] = "stopped"
+                    base["problem"] = self.problem
+            return base
+
+    @property
+    def running(self):
+        return self.child is not None and self.child.poll() is None
+
+    def stop(self):
+        with self.lock:
+            if self.running:
+                self.child.terminate()
+                try:
+                    self.child.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    self.child.kill()
+                    self.child.wait(timeout=5)
+            self.child = None
+
+    def api(self, endpoint, method="GET", body=None, timeout=3, **query):
+        address = f"http://127.0.0.1:{self.port}/rest/{endpoint}"
+        if query:
+            address += "?" + urllib.parse.urlencode(query)
+        payload = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(address, data=payload, method=method, headers={"X-API-Key": self.key, "Content-Type": "application/json"})
+        with self.http.open(request, timeout=timeout) as response:
+            result = response.read()
+            return json.loads(result) if result else None
+
+    def _start(self):
+        self.child = subprocess.Popen([self.executable, "serve", f"--home={self.home}", f"--gui-address=127.0.0.1:{self.port}",
+                                       "--no-browser", "--no-upgrade", "--no-restart", "--no-port-probing"],
+                                      env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "STNORESTART": "1", "STNOUPGRADE": "1"},
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(50):
+            if not self.running:
+                break
+            try:
+                if self.api("system/status")["myID"] == self.device_id:
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.1)
+        self.stop()
+        raise ValueError("The sync engine could not start. Its private data has been kept for recovery.")
+
+    def _read_identity(self):
+        file = self.home / "config.xml"
+        if not file.is_file() or file.is_symlink() or file.stat().st_mode & 0o077:
+            raise ValueError("Invalid private engine configuration.")
+        root = ET.parse(file).getroot()
+        self.key = root.findtext("gui/apikey")
+        self.device_id = self.record["deviceID"]
+        if not self.key or not DEVICE_ID.fullmatch(self.device_id):
+            raise ValueError("Invalid engine identity.")
+
+    def folder_path(self, folder):
+        grants = self.mounted()
+        if folder["slot"] in grants:
+            return grants[folder["slot"]]["path"]
+        pending = self.record.get("catalogPending")
+        if pending and pending["request"]["id"] == folder["id"] and pending.get("sourceIdentity"):
+            destination = self.source_root / pending["request"]["name"]
+            if folder_identity(destination) == pending["sourceIdentity"]:
+                return destination
+        raise ValueError("A granted source is unavailable.")
+
+    def _check_grants(self):
+        grants = self.mounted()
+        for folder in self.record["folders"]:
+            slot = folder["slot"]
+            name = folder.get("marker", ".cache-source-" + folder["id"])
+            if name not in {".stfolder", ".cache-source-" + folder["id"]}:
+                raise ValueError("Unexpected folder marker.")
+            path = self.folder_path(folder)
+            require_folder_access(path)
+            marker = path / name
+            if marker.is_symlink() or not marker.exists() or (name != ".stfolder" and marker.read_text() != folder["id"]):
+                raise FolderAccessError(f'The sync marker for “{folder["name"]}” on Umbrel is missing or changed. Restore the original folder before restarting Cache.')
+
+    def _audit(self):
+        self._check_grants()
+        root = ET.parse(self.home / "config.xml").getroot()
+        expected_devices = {self.device_id}
+        if self.record["peer"]:
+            expected_devices.add(self.record["peer"]["deviceID"])
+        devices = root.findall("device")
+        if {device.attrib["id"] for device in devices} != expected_devices or any(device.findtext("autoAcceptFolders") == "true" or device.get("introducer") == "true" for device in devices):
+            raise ValueError("Unexpected device configuration.")
+        folders = {folder.attrib["id"]: folder for folder in root.findall("folder")}
+        catalog = folders.pop(Catalog(self).folder_id, None)
+        if catalog is not None:
+            if (not self.record.get("catalog") or catalog.get("path") != str(self.data / "catalog")
+                    or catalog.get("type") != "sendreceive" or catalog.findtext("markerName") != ".stfolder"
+                    or {d.get("id") for d in catalog.findall("device")} != expected_devices
+                    or (self.data / "catalog").is_symlink()):
+                raise ValueError("Unexpected folder catalog configuration.")
+        pending = self.record.get("catalogPending")
+        if pending and pending["request"]["id"] not in {f["id"] for f in self.record["folders"]}:
+            added = folders.pop(pending["request"]["id"], None)
+            if added is not None:
+                destination = self.source_root / pending["request"]["name"]
+                if (folder_identity(destination) != pending.get("destinationIdentity")
+                        or added.get("path") != str(destination) or added.get("type") != "sendreceive"
+                        or added.findtext("markerName") != ".stfolder"
+                        or {d.get("id") for d in added.findall("device")} != expected_devices):
+                    raise ValueError("Unexpected interrupted folder configuration.")
+        if set(folders) != {folder["id"] for folder in self.record["folders"]}:
+            raise ValueError("Unexpected folder configuration.")
+        grants = self.mounted()
+        for metadata in self.record["folders"]:
+            value = folders[metadata["id"]]
+            paths = {str(self.folder_path(metadata))}
+            if pending and pending["request"]["id"] == metadata["id"]:
+                paths.add(str(self.source_root / metadata["name"]))
+            if value.get("path") not in paths or value.findtext("markerName") != metadata.get("marker", ".cache-source-" + metadata["id"]) or value.get("type") != "sendreceive" or {device.attrib["id"] for device in value.findall("device")} != expected_devices:
+                raise ValueError("Unexpected folder path or peer.")
+
+    def _save(self):
+        atomic_json(self.data / "session.json", self.record)

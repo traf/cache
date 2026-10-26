@@ -1,0 +1,3 @@
+#!/bin/sh
+# Use Umbrel's CLI with Node from the read-only OS image, not writable /usr/local/bin.
+exec /run/rugix/mounts/system/usr/local/bin/node /opt/umbreld/node_modules/tsx/dist/cli.mjs /opt/umbreld/source/cli.ts "$@"

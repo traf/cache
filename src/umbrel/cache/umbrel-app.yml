@@ -1,0 +1,47 @@
+# Release draft: public image, project URLs and submission URL are still required.
+manifestVersion: 2.0
+id: cache
+storage:
+  dataRoot: data
+folderAccess:
+  - id: home
+    name: Home folders
+    note: Choose which folders to sync in Cache on your Mac.
+    mounts:
+      - service: server
+        targetPath: /umbrel-home
+        readOnly: false
+category: files
+name: Cache
+version: "0.1.11"
+tagline: Your Umbrel files, at home on your Mac
+description: >-
+  Requires Cache for macOS. Approve your Mac through your Umbrel login,
+  then choose which Home folders to keep in ~/Cache on your Mac.
+
+
+  Files sync automatically in both directions and stay available offline.
+  New folders added on your Mac are shared automatically after setup.
+  Other Umbrel folders wait for your selection.
+
+
+  Edits and deletions sync both ways. Keep an independent backup.
+  Cache provides sync and saved incoming versions, not a complete backup.
+releaseNotes: ""
+
+developer: Cache
+website: ""
+dependencies: []
+repo: ""
+support: ""
+
+port: 3453
+gallery: []
+path: ""
+requiresHttps: true
+
+defaultUsername: ""
+defaultPassword: ""
+
+submitter: Cache
+submission: ""

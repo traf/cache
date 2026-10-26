@@ -1,0 +1,49 @@
+# Umbrel
+
+The package in `src/umbrel/cache` targets **umbrelOS 2.0+**. It is a draft, not an installable App Store release. Public installation must work through Umbrel without SSH, manual secrets or Compose edits.
+
+## Package
+
+| File | Purpose |
+| --- | --- |
+| `umbrel-app.yml` | Store metadata, HTTPS and Home access |
+| `docker-compose.yml` | Authenticated routing, storage and pinned image |
+| `data/.gitkeep` | Empty persistent-data directory |
+
+The image placeholder prevents installation until a reviewed public multi-architecture digest is supplied. `submission` stays empty until a real store PR exists. Official icons and gallery images are supplied through Umbrel's review process, not embedded in the manifest.
+
+## Runtime
+
+- Browser: Umbrel-authenticated HTTPS on port **3453**, forwarded to internal **8090**. No auth bypass or public API whitelist.
+- Proxy: only the address supplied through `GATEWAY_IP` may assert forwarded host/protocol headers. Insecure API calls are rejected.
+- State: `${APP_DATA_DIR}/data` mounts at `/data`; identity, index, settings and catalog survive container replacement.
+- Files: the named Home grant mounts at `/umbrel-home`. It intentionally permits two-way changes within Home; it does not mount the host root or other apps' data.
+- Sync: TCP/UDP **22001**; local discovery UDP **21027**. These need a store-wide conflict check. Engine administration stays on container loopback **8386**.
+- Process: UID/GID `1000:1000`, read-only root, temporary `/tmp`, dropped capabilities and no Docker socket.
+
+Opening the page creates no identity. Browser approval offers the Home catalog; the Mac selects downloads before file transfer. Source files remain outside app data. Removing the app does not own or remove those folders.
+
+## Local images
+
+```sh
+python3 scripts/fetch-engine.py
+docker build --platform linux/amd64 -f src/umbrel/Dockerfile -t cache-companion:review-amd64 .
+python3 tests/container.py --platform linux/amd64 --image cache-companion:review-amd64
+```
+
+Repeat with `linux/arm64` and `review-arm64`. Fixtures use new Docker volumes with no network or published ports. The Docker context admits only required source and license files.
+
+Raw container checks do not prove Umbrel installation, gateway behavior or native setup. Follow the [release checklist](release.md) for lifecycle validation.
+
+## Store validation
+
+In a disposable checkout of [umbrel-apps](https://github.com/getumbrel/umbrel-apps), copy the `cache` package to its root, install its tooling and run:
+
+```sh
+npm run lint:apps -- cache --check-images
+git diff --check
+```
+
+Use the complete current store checkout to detect cross-app port conflicts. Keep missing public images and submission metadata visible as errors during preparation; never invent values to make lint pass.
+
+References: [packaging](https://github.com/getumbrel/umbrel-apps/blob/master/.agents/skills/umbrel-package-app/SKILL.md) · [verification](https://github.com/getumbrel/umbrel-apps/blob/master/.agents/skills/umbrel-test-app/SKILL.md)
