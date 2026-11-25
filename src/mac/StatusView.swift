@@ -32,6 +32,12 @@ struct StatusView: View {
                 RowGroup(items: model.folders) { folder in
                     FolderRow(folder: folder) { model.openFolder(folder.localURL) }
                 }
+                if model.updates.driver.offersUpdate, let version = model.updates.driver.availableVersion {
+                    Button("Update to \(version)") {
+                        navigate(.updates)
+                        model.updates.driver.install()
+                    }.cacheAction(compact: true)
+                }
                 if model.phase == .needsAttention {
                     Button("View sync issues") { navigate(.activity) }
                         .cacheAction(compact: true)

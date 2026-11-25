@@ -8,6 +8,9 @@ public struct BrowserPairing {
     public let deviceID: String
     public let expires: Date
     private var consumed = false
+    /// Shown on the Mac and the approval page. A link carrying someone
+    /// else's device shows a different code, so the user never approves it.
+    public var code: String { String(deviceID.prefix(7)) }
 
     public init(deviceID: String, now: Date = .now) {
         self.deviceID = deviceID

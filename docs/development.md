@@ -17,6 +17,8 @@ ln -s "$PWD/scripts/cache" "$HOME/.local/bin/cache"
 
 Add `~/.local/bin` to `PATH` if needed. Refresh the link if the checkout moves.
 
+`cache package` prepares a universal Mac DMG for local review, using separate build output. See [Mac distribution](distribution.md) for installation, signing, compatibility and updates.
+
 ## Companion
 
 The [Umbrel guide](umbrel.md) owns the container and package contract. Keep build records and images under `.build`; never use a real Home directory for a disposable test.

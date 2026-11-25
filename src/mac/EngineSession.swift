@@ -16,36 +16,54 @@ final class EngineSession {
         var folderRequests: [String: FolderCatalog.Request]?
         var failedFolderRequests: Set<String>?
         var catalogConfigured: Bool?
+        /// The ~/Cache directory folders were synced in. A folder only counts as
+        /// removed by the user while this exact directory is still in place.
+        var rootIdentity: FolderCatalog.Identity?
     }
     private struct Provenance: Decodable { let binarySHA256: String }
 
     private let process = EngineProcess()
+    private var sessionLock: SessionLock?
     let directory: URL
     let home: URL
     private let executable: URL
     private let checksum: String
-    private let port: UInt16 = 8386
+    private let port: UInt16
+    let localRoot: URL
     var record = Record()
     var identity: EngineBootstrap.Identity?
     var admin: EngineAdmin?
+    /// When each synced folder was first seen missing, so moves can settle.
+    var missingSince: [String: Date] = [:]
 
     var deviceID: String? { identity?.deviceID }
     var offer: PairingOffer? { record.offer }
     var selected: Set<String> { record.selected }
     var hasChosenFolders: Bool { record.selectionConfirmed ?? !record.retained.isEmpty }
+    /// Folders the user removed from Cache, waiting for Umbrel to set its copy aside.
+    var removing: Set<String> { Set(record.folderRequests?.values.filter { $0.remove == true }.map(\.id) ?? []) }
     // Older releases could pair before any folders were offered. An empty saved
     // offer from those releases is not evidence that Umbrel Home is empty.
     var needsFolderRefresh: Bool { offer?.folders.isEmpty == true && record.catalogLoaded != true }
     var isRunning: Bool { process.isRunning }
-    var localRoot: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Cache", isDirectory: true) }
     var exists: Bool { FileManager.default.fileExists(atPath: directory.appendingPathComponent("session.json").path) }
 
-    init() throws {
-        directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Cache/Sync", isDirectory: true)
-        home = directory.appendingPathComponent("engine", isDirectory: true)
+    convenience init() throws {
+        let user = FileManager.default.homeDirectoryForCurrentUser
         guard let resources = Bundle.main.resourceURL else { throw SetupError.notReady }
-        executable = resources.appendingPathComponent("Engine/syncthing")
-        checksum = try JSONDecoder().decode(Provenance.self, from: Data(contentsOf: resources.appendingPathComponent("Engine/provenance.json"))).binarySHA256
+        let checksum = try JSONDecoder().decode(Provenance.self, from: Data(contentsOf: resources.appendingPathComponent("Engine/provenance.json"))).binarySHA256
+        self.init(directory: user.appendingPathComponent("Library/Application Support/Cache/Sync", isDirectory: true),
+                  localRoot: user.appendingPathComponent("Cache", isDirectory: true),
+                  executable: resources.appendingPathComponent("Engine/syncthing"), checksum: checksum, port: 8386)
+    }
+
+    init(directory: URL, localRoot: URL, executable: URL, checksum: String, port: UInt16) {
+        self.directory = directory
+        self.home = directory.appendingPathComponent("engine", isDirectory: true)
+        self.localRoot = localRoot
+        self.executable = executable
+        self.checksum = checksum
+        self.port = port
     }
 
     func prepare() async throws {
@@ -53,7 +71,7 @@ final class EngineSession {
         if exists { try await restore(); return }
         guard FolderSafety.hasNoSymlinkComponents(directory) else { throw SetupError.unsafeConfiguration }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        if sessionLock == nil { sessionLock = try SessionLock(directory: directory) }
         identity = try await EngineBootstrap.create(executable: executable, sha256: checksum, home: home, port: port)
         record.deviceID = identity!.deviceID
         try persist()
@@ -62,6 +80,7 @@ final class EngineSession {
 
     func restore() async throws {
         guard exists, !process.isRunning else { return }
+        if sessionLock == nil { sessionLock = try SessionLock(directory: directory) }
         let file = directory.appendingPathComponent("session.json")
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         guard FolderSafety.hasNoSymlinkComponents(directory),
@@ -75,9 +94,13 @@ final class EngineSession {
             guard record.selected.isSubset(of: Set(offer.folders.map(\.id))), record.selected.isSubset(of: record.retained) else { throw SetupError.unsafeConfiguration }
         } else if !record.selected.isEmpty { throw SetupError.unsafeConfiguration }
         let paths = try auditConfiguration()
+        try upgradeFolderIdentities()
         try installIgnoreRules(for: paths)
         try await start()
-        try await reconcileLocalFolders(includeCatalog: false)
+        // A folder that left ~/Cache is reported by the running session, not a
+        // reason to drop back to setup. Every other failure still stops here.
+        do { try await reconcileLocalFolders(includeCatalog: false) }
+        catch EngineError.missingFolder {} catch is FolderChangeError {}
     }
 
     private func start() async throws {
@@ -237,6 +260,7 @@ final class EngineSession {
             record.selected = selection
             record.retained.formUnion(selection)
             record.selectionConfirmed = true
+            if record.rootIdentity == nil { record.rootIdentity = try FolderCatalog.Identity.read(localRoot) }
             for folder in folders {
                 record.folderIdentities = record.folderIdentities ?? [:]
                 record.folderIdentities?[folder.id] = try FolderCatalog.Identity.read(localRoot.appendingPathComponent(folder.name))
@@ -248,6 +272,7 @@ final class EngineSession {
 
     func stop() async -> Bool {
         await process.stop()
+        if !process.isRunning { sessionLock = nil }
         return !process.isRunning
     }
 
@@ -315,7 +340,7 @@ final class EngineSession {
         let folders = allFolders.filter { $0.attribute(forName: "id")?.stringValue != offer?.catalogID }
         let configured = Set(folders.compactMap { $0.attribute(forName: "id")?.stringValue })
         let active = Set(folders.filter { $0.elements(forName: "paused").first?.stringValue != "true" }.compactMap { $0.attribute(forName: "id")?.stringValue })
-        guard configured.isSubset(of: record.retained), active == selected else { throw SetupError.unsafeConfiguration }
+        guard configured.isSubset(of: record.retained), active.subtracting(removing) == selected else { throw SetupError.unsafeConfiguration }
         var paths: [URL] = []
         for folder in folders {
             guard let id = folder.attribute(forName: "id")?.stringValue, let metadata = offer?.folders.first(where: { $0.id == id }),
@@ -323,7 +348,11 @@ final class EngineSession {
                   folder.attribute(forName: "type")?.stringValue == "sendreceive",
                   let marker = folder.elements(forName: "markerName").first?.stringValue,
                   Set(folder.elements(forName: "device").compactMap { $0.attribute(forName: "id")?.stringValue }) == allowedIDs else { throw SetupError.unsafeConfiguration }
-            let path = try resolvedFolder(metadata, marker: marker)
+            if removing.contains(id) { continue }
+            let path: URL
+            // Syncthing never syncs a folder without its marker. Start the rest;
+            // reconcileLocalFolders decides whether this one left Cache.
+            do { path = try resolvedFolder(metadata, marker: marker) } catch EngineError.missingFolder { continue }
             try verifyMarker(at: path, id: id, name: marker)
             paths.append(path)
         }
@@ -339,8 +368,33 @@ final class EngineSession {
         if name != ".stfolder", try String(contentsOf: marker, encoding: .utf8) != id { throw SetupError.unsafeConfiguration }
     }
 
-    func persist() throws {
+    private func upgradeFolderIdentities() throws {
+        let legacy = (record.folderIdentities ?? [:]).filter { $0.value.volumeUUID == nil }
+        guard !legacy.isEmpty else { return }
+        var upgraded = record.folderIdentities ?? [:]
+        for (id, anchor) in legacy {
+            let metadata = offer?.folders.first { $0.id == id }
+                ?? record.folderRequests?[id].map { PairingOffer.Folder(id: id, name: $0.name, bytes: nil) }
+            guard let metadata else { throw SetupError.unsafeConfiguration }
+            let path = try FolderCatalog.resolve(metadata, anchor: anchor, in: localRoot, marker: ".stfolder")
+            upgraded[id] = try FolderCatalog.Identity.read(path)
+        }
+        let previous = record.folderIdentities
+        record.folderIdentities = upgraded
+        do { try persist(preservingOriginal: true) }
+        catch { record.folderIdentities = previous; throw error }
+    }
+
+    func persist(preservingOriginal: Bool = false) throws {
         let file = directory.appendingPathComponent("session.json")
+        if preservingOriginal {
+            let recovery = directory.appendingPathComponent("recovery", isDirectory: true)
+            guard FolderSafety.hasNoSymlinkComponents(file), FolderSafety.hasNoSymlinkComponents(recovery) else { throw SetupError.unsafeConfiguration }
+            try FileManager.default.createDirectory(at: recovery, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let saved = recovery.appendingPathComponent("folder-identities-\(UUID().uuidString.lowercased()).json")
+            try Data(contentsOf: file).write(to: saved, options: [.withoutOverwriting])
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: saved.path)
+        }
         try JSONEncoder().encode(record).write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }

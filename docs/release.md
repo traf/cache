@@ -1,51 +1,49 @@
 # Release
 
-**Preparation only. Nothing is published or submitted.** Passing local checks is not approval to release.
+**0.2.0 candidate · preparation only.** Nothing is publicly released or submitted to the Umbrel App Store.
 
-## Source and privacy
+This release adds standard Mac installation, signed update checks, safe connection revocation and reboot-stable folder identity. Versions advance once per release; the Mac build is **4**.
 
-- [x] Generic shipped ignore defaults; local additions never enter source.
-- [x] MIT license for original Cache code; retain upstream engine notices.
-- [x] Run the source audit and inspect the exact source snapshot; repeat after changes.
-- [ ] Initialize public history from the audited source snapshot using a GitHub noreply email. Never import private development history.
-- [ ] Review all public commits and author metadata before publication; cleaning current files does not clean earlier commits.
-- [ ] Enable private vulnerability reporting and document the supported security-update policy.
-- [ ] Confirm redistribution rights for third-party artwork and bundled dependencies.
+## Prepared
 
-```sh
-python3 scripts/release.py audit
-python3 scripts/release.py audit --history
-python3 scripts/release.py source
-```
+| Area | Evidence |
+| --- | --- |
+| Source | Generic ignores, MIT code license, fresh noreply history and source/history audits |
+| Mac installation | Universal DMG, Applications guard, first-launch setup and private session lock |
+| Mac signing | Developer ID; Apple accepted app and DMG; both stapled and locally verified |
+| Updates | Sparkle integration, architecture-specific signed feeds; modified feeds and archives rejected |
+| Connections | Authenticated revoke/reapprove/replacement flow; files, IDs, pause states and versions preserved |
+| Failure recovery | Disposable reboot, lost access, disk-full state writes, collisions and interrupted-operation checks |
+| Containers | Both Linux architectures built and tested with disposable volumes; amd64 emulated locally |
+| Screenshots | Synthetic companion gallery; no personal files or device screenshots |
+| Automation | Read-only CI for source, Mac fixtures and both container architectures; never publishes |
 
-The source command works with or without Git and creates a local snapshot without `.git`, runtime state, local rules, credentials or build output. It never creates commits, changes visibility or publishes anything. Automated scanning supplements manual review; it is not a security certification.
+Local evidence is not clean-device or App Store approval. CI has been prepared locally; its hosted runs require a push. Exact artifact checksums and private command logs stay under ignored `.build/distribution` and `.build` output.
 
-## Distribution
+## Before public release
 
-- [ ] Advance the shared [release version](development.md#versions); run `cache version` and align image tags.
-- [ ] Select a permanent Mac bundle identifier; sign/notarize the app, verify its callback scheme and test installation on a clean Mac.
-- [ ] Build and test companion images for `linux/amd64` and `linux/arm64` from the reviewed snapshot.
-- [ ] Audit final Mac and container artifacts for private paths, credentials and unintended files.
-- [ ] After publishing is authorized, make images publicly pullable and pin the manifest-list digest plus version in Compose.
-- [ ] Supply real website, repository, support and store submission URLs. Keep these fields empty until publication is authorized.
-- [ ] Run Umbrel's current linter with `--check-images` against the full store, including port-conflict checks.
-- [ ] Supply synthetic-data screenshots and the logo through the store PR; do not commit official gallery assets or an embedded manifest icon.
+- [ ] Verify quarantined install, offline launch after eject, `cache://` callbacks, login and real Sparkle replacement on clean Macs. Include Apple silicon macOS 14 and Intel macOS 26.
+- [ ] Complete native accessibility, small-screen, sleep/wake and duplicate-copy checks; verify the development-to-public login transition.
+- [ ] Test fresh installation and update through Umbrel's actual lifecycle, authenticated HTTPS and browser setup. Raw containers do not establish this.
+- [ ] On a real Umbrel, move a synced folder out of `~/Cache` and confirm it lands whole in `Home/.cache-removed` and that users can find it in Umbrel's Files app.
+- [ ] Verify storage relocation/loss, coexistence with other apps, alternate hostnames/IPs and separate-network relay fallback using disposable data.
+- [ ] Confirm redistribution rights for the bundled Umbrel artwork. Keep upstream engine and Sparkle notices; review their advisories again at release time.
+- [ ] Review the final source snapshot, public commit metadata and exact Mac/container artifacts. Enable private vulnerability reporting when the repository becomes public.
 
-## Product and safety
+## Publication package
 
-- [ ] Prove file preservation with disposable tests for external app changes, lost access/storage, full disks and interrupted updates/recovery. Unresolved data-loss risks block release.
-- [ ] Provide a supported disconnect/revoke/re-pair flow for a replaced or lost Mac.
-- [ ] Verify fresh install, authenticated HTTPS setup, explicit folder selection and two-way transfer through Umbrel's lifecycle.
-- [ ] Verify update, restart, storage relocation/loss and removal preserve identities, selections and source files.
-- [ ] Test different hostnames/IPs, coexistence with other apps, direct LAN transport and separate-network relay fallback.
-- [ ] Test pause, offline use, collisions, interrupted transfers/renames, conflicts and saved-version restoration.
-- [ ] Verify native accessibility, small screens, sleep/wake and login behavior.
-- [ ] Recheck Syncthing advisories and pinned dependencies immediately before release.
+Prepare these together after the checks above pass:
 
-The approved Mac can access the Home catalog; selection is not a separate server permission. Document this scope and discovery/relay privacy tradeoffs clearly. Keep tests isolated from real user files.
+- Public `traf/cache` source, Mac DMG, both signed appcasts and checksums.
+- Public `linux/amd64` and `linux/arm64` images, with a reviewed manifest-list digest pinned in Compose.
+- Real website, repository, support, Mac download and store submission URLs.
+- Synthetic gallery and logo attached through Umbrel's store review process.
+- Passing current store lint with `--check-images`, using the complete store checkout.
 
-## Approval
+The current store lint identifies missing public URLs/submission and the deliberately unset image digest. It found no cross-app port conflict. `no-new-privileges` needs a short justification in the store PR. Never invent URLs or image digests to clear preparation errors.
 
-Review the exact source snapshot, Mac artifact, multi-architecture image digest, package diff, screenshots and test evidence together. Only then request explicit approval to publish and submit.
+## Final review
 
-Standards: [Umbrel App Store](https://github.com/getumbrel/umbrel-apps) · [Packaging](https://github.com/getumbrel/umbrel-apps/blob/master/.agents/skills/umbrel-package-app/SKILL.md) · [Verification](https://github.com/getumbrel/umbrel-apps/blob/master/.agents/skills/umbrel-test-app/SKILL.md)
+Review the exact source, artifacts, package diff, screenshots and outstanding device evidence together. Only then request approval to publish and submit. Preparation never authorizes a release.
+
+[Mac distribution](distribution.md) · [Verification](verification.md) · [Umbrel standards](https://github.com/getumbrel/umbrel-apps)

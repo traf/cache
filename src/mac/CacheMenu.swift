@@ -22,6 +22,12 @@ struct CacheMenu: View {
             }
             Divider()
             Button("Settings…") { navigate(.settings) }.keyboardShortcut(",")
+            if model.updates.enabled {
+                Button("Check for updates…") {
+                    navigate(.updates)
+                    model.updates.check()
+                }
+            }
             Divider()
             Button("Quit Cache") {
                 if model.isConfigured { confirmQuit = true }

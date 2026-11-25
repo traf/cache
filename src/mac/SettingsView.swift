@@ -54,6 +54,7 @@ struct SettingsView: View {
 }
 
 struct ConnectionsView: View {
+    let model: AppModel
     let maximumHeight: CGFloat
     let back: () -> Void
 
@@ -62,6 +63,12 @@ struct ConnectionsView: View {
             PanelHeading(title: "Connections", back: back)
         } content: {
             VStack(spacing: 14) {
+                Button { model.openUmbrel(.connection) } label: {
+                    RowLabel(icon: "externaldrive", title: "Manage this Mac", detail: "Revoke access on Umbrel", accessory: "arrow.up.right")
+                }.cacheAction()
+                Button { Task { await model.connectInBrowser() } } label: {
+                    RowLabel(icon: "arrow.triangle.2.circlepath", title: "Reconnect this Mac", detail: "Approve again; keep your folders", accessory: "arrow.up.right")
+                }.cacheAction().disabled(model.changingSetup)
                 DetailRow(icon: "wifi", title: "On the same network",
                           detail: "Find nearby devices automatically")
                 DetailRow(icon: "globe", title: "Away from home",

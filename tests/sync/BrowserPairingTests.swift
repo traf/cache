@@ -15,6 +15,13 @@ final class BrowserPairingTests: XCTestCase {
         return url.url!
     }
 
+    func testCodeIdentifiesTheRequestingMac() {
+        let mine = BrowserPairing(deviceID: "WLAZBNC-FXN4BHE-4MQ3HH7-JH6AE2Z-4ZA2CZK-UVRK57Y-S66DHBD-3ZCPNQU")
+        let other = BrowserPairing(deviceID: "AAAAAAA-FXN4BHE-4MQ3HH7-JH6AE2Z-4ZA2CZK-UVRK57Y-S66DHBD-3ZCPNQU")
+        XCTAssertEqual(mine.code, "WLAZBNC")
+        XCTAssertNotEqual(mine.code, other.code)
+    }
+
     func testApprovalIsSingleUseAndBoundToRequest() throws {
         var request = BrowserPairing(deviceID: deviceID)
         let url = try callback(request)

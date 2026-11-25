@@ -14,7 +14,7 @@ enum CacheApp {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBar: MenuBarController?
-    private var quitting = false
+    private let termination = AppTermination()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
@@ -38,11 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) { menuBar?.shutdown() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !quitting else { return .terminateCancel }
-        quitting = true
+        guard termination.begin() else { return .terminateCancel }
         Task {
-            let ready = await menuBar?.prepareToQuit() ?? true
-            quitting = false
+            let ready = await termination.finish { await self.menuBar?.prepareToQuit() ?? true }
             sender.reply(toApplicationShouldTerminate: ready)
         }
         return .terminateLater

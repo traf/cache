@@ -2,6 +2,93 @@ import XCTest
 @testable import CacheCore
 
 final class FolderCatalogTests: XCTestCase {
+    func testPersistentIdentitySurvivesDeviceRenumberingButRejectsOtherVolumes() throws {
+        let uuid = UUID()
+        let saved = FolderCatalog.Identity(volume: 10, file: 42, volumeUUID: uuid)
+        let restarted = FolderCatalog.Identity(volume: 20, file: 42, volumeUUID: uuid)
+        let restored = try JSONDecoder().decode(FolderCatalog.Identity.self, from: JSONEncoder().encode(saved))
+        XCTAssertTrue(restored.matches(restarted))
+        XCTAssertFalse(restored.matches(.init(volume: 10, file: 42, volumeUUID: UUID())))
+        XCTAssertFalse(restored.matches(.init(volume: 10, file: 43, volumeUUID: uuid)))
+        XCTAssertFalse(restored.matches(.init(volume: 10, file: 42, volumeUUID: nil)))
+    }
+
+    func testLegacyIdentityRequiresItsOriginalDeviceAndFileUntilUpgraded() throws {
+        let legacy = try JSONDecoder().decode(FolderCatalog.Identity.self, from: Data(#"{"volume":10,"file":42}"#.utf8))
+        XCTAssertNil(legacy.volumeUUID)
+        XCTAssertTrue(legacy.matches(.init(volume: 10, file: 42, volumeUUID: UUID())))
+        XCTAssertFalse(legacy.matches(.init(volume: 20, file: 42, volumeUUID: UUID())))
+        XCTAssertFalse(legacy.matches(.init(volume: 10, file: 43, volumeUUID: UUID())))
+    }
+
+    func testResolveFollowsRenamesAndRefusesReplacementEvenWithCopiedMarker() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(".build/fixtures/" + UUID().uuidString)
+        let original = root.appendingPathComponent("documents")
+        let renamed = root.appendingPathComponent("renamed")
+        try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sentinel = Data("existing contents".utf8)
+        try sentinel.write(to: original.appendingPathComponent("file.txt"))
+        let identity = try FolderCatalog.Identity.read(original)
+        XCTAssertNotNil(identity.volumeUUID)
+        let metadata = PairingOffer.Folder(id: "fixture", name: "documents", bytes: nil)
+        try FileManager.default.moveItem(at: original, to: renamed)
+        XCTAssertEqual(try FolderCatalog.resolve(metadata, anchor: identity, in: root, marker: ".stfolder").path, renamed.path)
+        try FileManager.default.createDirectory(at: original.appendingPathComponent(".stfolder"), withIntermediateDirectories: true)
+        try Data("replacement contents".utf8).write(to: original.appendingPathComponent("file.txt"))
+        XCTAssertThrowsError(try FolderCatalog.resolve(metadata, anchor: identity, in: root, marker: ".stfolder"))
+        XCTAssertEqual(try Data(contentsOf: renamed.appendingPathComponent("file.txt")), sentinel)
+        XCTAssertEqual(try String(contentsOf: original.appendingPathComponent("file.txt"), encoding: .utf8), "replacement contents")
+        XCTAssertThrowsError(try FolderCatalog.Identity.read(renamed.appendingPathComponent("file.txt")))
+        let link = root.appendingPathComponent("shortcut")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: renamed)
+        XCTAssertThrowsError(try FolderCatalog.Identity.read(link))
+    }
+
+    func testDepartureRequiresTheOriginalRootAndAFolderThatIsReallyGone() throws {
+        let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(".build/fixtures/" + UUID().uuidString)
+        let root = base.appendingPathComponent("Cache")
+        let folder = root.appendingPathComponent("life-backups")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        try Data("keep".utf8).write(to: folder.appendingPathComponent("notes.txt"))
+        let metadata = PairingOffer.Folder(id: "fixture", name: "life-backups", bytes: nil)
+        let anchor = try FolderCatalog.Identity.read(folder)
+        let rootAnchor = try FolderCatalog.Identity.read(root)
+        func departed() -> Bool { FolderCatalog.departed(metadata, anchor: anchor, from: root, rootAnchor: rootAnchor) }
+
+        XCTAssertFalse(departed(), "still in place")
+        let renamed = root.appendingPathComponent("backups")
+        try FileManager.default.moveItem(at: folder, to: renamed)
+        XCTAssertFalse(departed(), "a rename inside Cache is followed, not removed")
+        let outside = base.appendingPathComponent("life-backups")
+        try FileManager.default.moveItem(at: renamed, to: outside)
+        XCTAssertTrue(departed(), "moved out of Cache")
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        XCTAssertFalse(departed(), "something else now uses its name")
+        try FileManager.default.removeItem(at: folder)
+
+        let unmounted = base.appendingPathComponent("Cache-original")
+        try FileManager.default.moveItem(at: root, to: unmounted)
+        XCTAssertFalse(departed(), "the Cache root itself is missing")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        XCTAssertFalse(departed(), "a replacement Cache root proves nothing")
+        try FileManager.default.removeItem(at: root)
+        try FileManager.default.moveItem(at: unmounted, to: root)
+        XCTAssertTrue(departed())
+        XCTAssertEqual(try String(contentsOf: outside.appendingPathComponent("notes.txt"), encoding: .utf8), "keep")
+    }
+
+    func testRemovalRequestsStayCompatibleWithOlderCompanions() throws {
+        let rename = try JSONSerialization.jsonObject(with: JSONEncoder().encode(FolderCatalog.Request(id: "a", name: "b", previousName: "c"))) as! [String: Any]
+        XCTAssertNil(rename["remove"])
+        let removal = try JSONDecoder().decode(FolderCatalog.Request.self, from: JSONEncoder().encode(FolderCatalog.Request(id: "a", name: "b", previousName: "b", remove: true)))
+        XCTAssertEqual(removal.remove, true)
+    }
+
     func testChangeStampTracksAtomicReplacementWithoutReadingContents() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -16,6 +16,7 @@ final class MenuBarController: NSObject {
 
     override init() {
         super.init()
+        model.presentUpdates = { [weak self] in self?.show() }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -62,7 +63,10 @@ final class MenuBarController: NSObject {
         item.submenu = appMenu
         menu.addItem(item)
         NSApplication.shared.mainMenu = menu
-        Task { await model.restoreSession() }
+        Task {
+            await model.restoreSession()
+            if model.installation.required || !model.isConfigured || model.actionError != nil { show() }
+        }
     }
 
     private func observeActivity() {

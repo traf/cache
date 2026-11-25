@@ -18,6 +18,20 @@ remote = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(remote)
 
 class CommandTests(unittest.TestCase):
+    def test_package_uses_separate_build_and_does_not_stop_or_launch_app(self):
+        loader = SourceFileLoader('cache_cli', str(Path(__file__).resolve().parents[1] / 'scripts/cache'))
+        cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(cli)
+        with patch.object(cli, 'quit_running_app') as quit_app, \
+             patch.object(cli.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run, \
+             patch.object(cli.argparse.ArgumentParser, 'parse_args', return_value=SimpleNamespace(command='package', identity=None, output=None)):
+            self.assertEqual(cli.main(), 0)
+        quit_app.assert_not_called()
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(commands), 3)
+        self.assertTrue(all('--universal' in command for command in commands[:2]))
+        self.assertFalse(any('/usr/bin/open' in command for command in commands))
+
     def test_run_stops_app_before_replacing_stale_engine(self):
         self._check_run_engine_update(stale=True)
 

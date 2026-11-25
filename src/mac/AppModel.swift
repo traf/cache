@@ -6,6 +6,11 @@ import ServiceManagement
 /// The UI consumes actual session state, never engine JSON or sample transfers.
 @MainActor @Observable
 final class AppModel {
+    let installation: AppInstallation
+    let updates = AppUpdater()
+    private(set) var updatesRequest = 0
+    @ObservationIgnored var presentUpdates: () -> Void = {}
+    @ObservationIgnored private let makeSession: () throws -> EngineSession
     private(set) var coordinator: SyncCoordinator?
     private(set) var catalog: [AvailableFolder] = []
     private(set) var selectedFolders: Set<String> = []
@@ -25,7 +30,7 @@ final class AppModel {
     @ObservationIgnored private var refreshingFolders = false
     @ObservationIgnored private var refreshingCatalog = false
     @ObservationIgnored private var browserPairingURL: URL?
-    @ObservationIgnored private var umbrelHost = UserDefaults.standard.string(forKey: "umbrelHost") ?? "umbrel.local"
+    @ObservationIgnored private(set) var umbrelHost = AppIdentity.host()
     @ObservationIgnored private var session: EngineSession?
     @ObservationIgnored private var stopping = false
     @ObservationIgnored private var folderMonitor: Task<Void, Never>?
@@ -34,6 +39,20 @@ final class AppModel {
     private(set) var supportsLocalFolders = false
 
     @ObservationIgnored private var updateSelection: ((Set<String>) async throws -> Void)?
+
+    init(installation: AppInstallation = .current, makeSession: @escaping () throws -> EngineSession = { try EngineSession() }) {
+        self.installation = installation
+        self.makeSession = makeSession
+        updates.mayUpdate = { [weak self] in
+            guard let self else { return false }
+            return !self.changingSetup && !self.changingSelection && !self.restoringFile && !self.stopping
+        }
+        updates.driver.present = { [weak self] in
+            self?.updatesRequest += 1
+            self?.presentUpdates()
+        }
+        updates.start(installation: installation)
+    }
 
     var localRoot: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Cache", isDirectory: true) }
     var isConfigured: Bool { coordinator != nil }
@@ -77,6 +96,7 @@ final class AppModel {
         return current == .upToDate && coordinator?.recentlySyncing == true ? .syncing : current
     }
     var statusTitle: String {
+        if installation.required { return "Install Cache" }
         if statusPhase == .needsAttention { return statusPhase.shortTitle }
         if !isConfigured { return "Set up Cache" }
         if selectedFolders.isEmpty { return hasChosenFolders ? (pendingFolderChanges ? "Syncing" : "Add folders to Cache") : "Choose folders" }
@@ -87,11 +107,12 @@ final class AppModel {
     var launchAtLogin: Bool { loginStatus == .enabled || loginStatus == .requiresApproval }
 
     func restoreSession() async {
-        guard session == nil, !changingSetup else { return }
+        guard !installation.required, session == nil, !changingSetup else { return }
+        guard canOpenSession() else { return }
         changingSetup = true
         defer { changingSetup = false }
         do {
-            let session = try EngineSession()
+            let session = try makeSession()
             self.session = session
             guard session.exists else { return }
             try await session.restore()
@@ -101,19 +122,28 @@ final class AppModel {
     }
 
     func beginSetup() async {
-        guard !changingSetup else { return }
+        guard !installation.required, !changingSetup else { return }
+        guard canOpenSession() else { return }
         changingSetup = true
         defer { changingSetup = false }
         do {
-            if session == nil { session = try EngineSession() }
+            if session == nil { session = try makeSession() }
             try await session?.prepare()
             deviceID = session?.deviceID
         } catch { actionError = error.localizedDescription }
     }
 
+    private func canOpenSession() -> Bool {
+        guard !AppIdentity.anotherCopyIsRunning() else {
+            actionError = "Another copy of Cache is open. Quit it, then reopen this copy. Your files and setup remain in place."
+            return false
+        }
+        return true
+    }
+
     func connectInBrowser(host: String? = nil, managingFolders: Bool = false) async {
         let host = host ?? umbrelHost
-        guard !changingSetup, !managingFolders || isConfigured else { return }
+        guard !installation.required, !changingSetup, !managingFolders || isConfigured else { return }
         if let request = browserPairing, request.expires > .now,
            refreshingFolders == managingFolders, host == umbrelHost, let url = browserPairingURL {
             if !NSWorkspace.shared.open(url) { actionError = "Could not open Umbrel. Try again." }
@@ -133,14 +163,14 @@ final class AppModel {
     }
 
     func selectUmbrel(host: String) {
-        guard !isConfigured, !changingSetup else { return }
+        guard !installation.required, !isConfigured, !changingSetup else { return }
         if host != umbrelHost { cancelBrowserPairing() }
         umbrelHost = host
         setupRequest += 1
     }
 
     func receivePairing(_ url: URL) {
-        guard browserPairing != nil, !changingSetup else { return }
+        guard !installation.required, browserPairing != nil, !changingSetup else { return }
         do {
             guard let offer = try browserPairing?.redeem(url) else { throw SetupError.notReady }
             // Clear before starting async work so repeated callbacks cannot pair twice.
@@ -268,7 +298,7 @@ final class AppModel {
     }
 
     func setLaunchAtLogin(_ enabled: Bool) async {
-        guard !changingLogin else { return }
+        guard !installation.required, !changingLogin else { return }
         changingLogin = true
         defer { changingLogin = false; loginStatus = SMAppService.mainApp.status }
         do {
@@ -311,8 +341,18 @@ final class AppModel {
             actionError = "This local folder isn’t available. Check the folder’s location or reconnect its drive, then try again. Cache hasn’t removed any files."
             return
         }
-        if !NSWorkspace.shared.open(target) {
-            actionError = "Finder couldn’t open this folder. Try opening it directly in Finder. Cache hasn’t changed its files."
+        // Ask Finder to come forward so the folder shows even over a full-screen app.
+        // Cache's panel then hides as the app deactivates.
+        let failure = "Finder couldn’t open this folder. Try opening it directly in Finder. Cache hasn’t changed its files."
+        guard let finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
+            actionError = failure
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open([target], withApplicationAt: finder, configuration: configuration) { [weak self] _, error in
+            guard error != nil else { return }
+            Task { @MainActor in self?.actionError = failure }
         }
     }
 

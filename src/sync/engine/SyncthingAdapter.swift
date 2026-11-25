@@ -33,7 +33,7 @@ public actor SyncthingAdapter: EngineClient {
             if local.pullErrors > 0 || local.state == "error" {
                 issues.append(SyncIssue(id: "engine-\(mapping.id)", title: "Some files could not sync",
                                         detail: local.error?.isEmpty == false ? "\(mapping.name): \(local.error!)" : "\(mapping.name) has pending changes. Its current files remain available.",
-                                        action: local.error == "folder path missing" ? "Cache is checking for a folder rename. Keep the folder inside ~/Cache." : "Check the folder’s access and available space."))
+                                        action: local.error == "folder path missing" ? "Cache is checking whether this folder was renamed or removed from ~/Cache." : "Check the folder’s access and available space."))
             }
             if remote.remoteState == "notSharing" {
                 issues.append(SyncIssue(id: "sharing-\(mapping.id)", title: "Confirm this folder on Umbrel",

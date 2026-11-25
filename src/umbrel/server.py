@@ -69,9 +69,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/status":
                 value = self.server.engine.status()
                 value["csrf"] = self.server.csrf
+                download = urllib.parse.urlsplit(os.environ.get("CACHE_MAC_DOWNLOAD_URL", ""))
+                if download.scheme == "https" and download.hostname and not download.username and not download.password:
+                    value["macDownloadURL"] = download.geturl()
                 self.reply(200, json.dumps(value).encode(), "application/json")
                 return
-            routes = {"/": ("index.html", "text/html"), "/recover": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/recovery.js": ("recovery.js", "text/javascript"), "/icon.png": ("icon.png", "image/png")}
+            routes = {"/": ("index.html", "text/html"), "/recover": ("index.html", "text/html"), "/connection": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/recovery.js": ("recovery.js", "text/javascript"), "/connection.js": ("connection.js", "text/javascript"), "/icon.png": ("icon.png", "image/png")}
             if self.path not in routes:
                 self.reply(404, b"Not found", "text/plain")
                 return
@@ -88,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         if ipaddress.ip_address(self.client_address[0]) != self.server.trusted_proxy:
             self.reply(403, b"Open Cache through Umbrel.", "text/plain")
             return
-        if self.path not in {"/api/connect", "/api/recovery/restore"}:
+        if self.path not in {"/api/connect", "/api/revoke", "/api/recovery/restore"}:
             self.reply(404, b"Not found", "text/plain")
             return
         if (not hmac.compare_digest(self.headers.get("X-Cache-CSRF", ""), self.server.csrf)
@@ -102,6 +105,12 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 16_384:
                 raise ValueError("The setup request is too large or empty.")
             value = json.loads(self.rfile.read(size))
+            if self.path == "/api/revoke":
+                if not isinstance(value, dict) or set(value) != {"deviceID", "consent"}:
+                    raise ValueError("Invalid revocation request.")
+                result = self.server.engine.revoke(value["deviceID"], value["consent"])
+                self.reply(200, json.dumps(result).encode(), "application/json")
+                return
             if self.path == "/api/recovery/restore":
                 with self.server.engine.lock:
                     result = recovery.restore(self.server.engine, value)
@@ -125,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, json.dumps({"error": str(error)}).encode(), "application/json")
         except Exception:
             message = ("Restore could not be confirmed. Check the file before trying again." if self.path == "/api/recovery/restore"
+                       else "The connection change could not be confirmed. Sync has stopped. Keep Cache app data in place and restart to retry." if self.path == "/api/revoke"
                        else "Setup could not finish. Keep Cache app data in place and restart to retry. Source files have not been removed.")
             self.reply(503, json.dumps({"error": message}).encode(), "application/json")
 
@@ -151,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
         protocols = self.headers.get_all("X-Forwarded-Proto")
         if host and protocols == ["https"]:
             return True
-        if host and protocols == ["http"] and self.command == "GET" and self.path in {"/", "/recover"}:
+        if host and protocols == ["http"] and self.command == "GET" and self.path in {"/", "/recover", "/connection"}:
             self.reply(302, b"Opening Cache over HTTPS.", "text/plain", location="https://" + host + self.path)
         else:
             self.reply(426, b'{"error":"Open Cache over HTTPS from your Umbrel."}', "application/json")

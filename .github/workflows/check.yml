@@ -1,0 +1,67 @@
+name: Checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check source and versions
+        run: |
+          python3 scripts/release.py audit
+          python3 scripts/cache version
+          git diff --check
+      - name: Fetch the verified fixture engine
+        run: python3 scripts/fetch-engine.py
+      - name: Check Mac state and restart preservation
+        env:
+          CACHE_RUN_SETUP_LAB: "1"
+        run: swift test
+      - name: Check release and browser boundaries
+        run: |
+          python3 tests/commands.py
+          python3 tests/package-mac.py
+          python3 tests/mac-release.py
+          python3 tests/release.py
+          python3 tests/version.py
+          node tests/browser-handoff.cjs
+      - name: Check disposable transfer and recovery
+        run: |
+          python3 tests/pairing-lab.py
+          python3 tests/catalog-lab.py
+          python3 tests/connections-lab.py
+          python3 tests/sync-lab.py
+  companion:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check companion boundaries
+        run: |
+          python3 tests/companion.py
+          python3 tests/folder-catalog.py
+          python3 tests/delivery.py
+          python3 tests/access.py
+      - name: Build a local fixture image
+        run: |
+          python3 scripts/fetch-engine.py --licenses
+          docker build --platform '${{ matrix.platform }}' -f src/umbrel/Dockerfile -t cache:fixture .
+      - name: Check container lifecycle and file preservation
+        run: python3 tests/container.py --platform '${{ matrix.platform }}' --image cache:fixture

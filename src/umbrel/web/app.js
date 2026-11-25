@@ -1,5 +1,6 @@
 const element = id => document.getElementById(id);
 const recoveryPage = location.pathname === '/recover' || location.hash === '#recover';
+const connectionPage = location.pathname === '/connection';
 const parameters = new URLSearchParams(location.hash.slice(1));
 const secret = parameters.get('secret') || '';
 const deviceID = parameters.get('deviceID') || '';
@@ -47,6 +48,22 @@ async function refresh() {
   if (state.pairedDevice) element('page-title').textContent = 'Cache';
   failure(state.problem || '');
   if (state.problem && state.engine !== 'running') return;
+  if (connectionPage) { showConnection(state); return; }
+  if (state.macDownloadURL) {
+    element('download-mac').href = state.macDownloadURL;
+    element('download-mac').hidden = false;
+  }
+  if (recoveryPage && !pending && state.engine === 'running') {
+    for (const id of ['start', 'pair', 'paired']) element(id).hidden = true;
+    element('recovery').hidden = false;
+    element('page-title').textContent = 'Recover files';
+    document.title = 'Recover files · Cache';
+    element('page-back').hidden = false;
+    element('page-icon').hidden = true;
+    element('panel').classList.add('recovery-page');
+    await loadRecovery();
+    return;
+  }
   element('start').hidden = pending || !!state.pairedDevice;
   if (pending && (!supported || Date.now() >= expires)) {
     element('pair').hidden = true;
@@ -57,7 +74,9 @@ async function refresh() {
   element('pair').hidden = !pending || (!!state.pairedDevice && !ownPeer);
   element('pair-button').textContent = managingFolders ? 'Refresh folders' : 'Allow this Mac';
   element('pair-description').textContent = managingFolders ? 'Update the Home folder list on your Mac.' : `Connect ${name} to your Home folders.`;
-  element('pair-note').textContent = 'Choose what to sync in Cache on your Mac. No files download yet.';
+  // Only the user's own Mac shows this code; a forwarded link shows another one.
+  element('pair-note').textContent = managingFolders ? 'Choose what to sync in Cache on your Mac. No files download yet.'
+    : `Allow only if Cache on your Mac shows code ${deviceID.slice(0, 7)}. No files download yet.`;
   element('paired').hidden = !state.pairedDevice || recoveryPage || (pending && ownPeer);
   element('recovery').hidden = !state.pairedDevice || pending || !recoveryPage;
   element('page-title').textContent = managingFolders ? 'Refresh folders' : 'Connect your Mac';
@@ -65,14 +84,7 @@ async function refresh() {
     element('paired-name').textContent = `Paired with ${state.pairedDevice.name}`;
     if (!pending || !ownPeer) element('page-title').textContent = 'Cache';
     if (pending && !ownPeer) failure('This Umbrel is already connected to another Mac.');
-    if (!pending && recoveryPage) {
-      element('page-title').textContent = 'Recover files';
-      document.title = 'Recover files · Cache';
-      element('page-back').hidden = false;
-      element('page-icon').hidden = true;
-      element('panel').classList.add('recovery-page');
-      await loadRecovery();
-    } else if (!pending) await loadSharedFolders();
+    if (!pending) await loadSharedFolders();
   }
   buttons();
 }

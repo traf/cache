@@ -41,7 +41,7 @@ button:disabled { opacity: .45; cursor: default; }
 .recovery-page { display: flex; flex-direction: column; max-height: calc(100svh - 48px); }
 #recovery { text-align: left; display: flex; flex-direction: column; min-height: 0; }
 .page-description { flex-shrink: 0; }
-#recovery-controls { border: 0; padding: 0; margin: 20px 0 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#recovery-controls { margin: 20px 0 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; flex: 1 1 auto; overflow: hidden; }
 .recovery-filters { flex-shrink: 0; }
 .field-label { display: block; color: var(--muted); font-size: 11px; margin-bottom: 6px; }
 #recovery select, #recovery input[type="search"] { width: 100%; min-height: var(--control-height); padding: 10px 16px; border: 0; border-radius: var(--field-corner); background: #ffffff12; color: inherit; font: inherit; font-size: 13px; }

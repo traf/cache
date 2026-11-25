@@ -5,7 +5,7 @@ Cache is in development. It has not had an independent security audit and is not
 ## Boundaries
 
 - Umbrel authenticates the browser and terminates HTTPS. Keep **Require Umbrel login** enabled; Cache has no second account system.
-- Pairing requires one explicit approval and a five-minute, single-use encrypted return to the requesting Mac. The handoff secret stays in browser memory and a URL fragment, never a server request or persistent browser storage.
+- Pairing requires one explicit approval. Umbrel and the Mac show the same code, so a forwarded link for someone else's device is recognizable, and the Mac names the Umbrel host it opens. The return to the Mac is encrypted, single-use and expires after five minutes. The handoff secret stays in browser memory and a URL fragment, never a server request or persistent browser storage.
 - Syncthing encrypts device-to-device traffic. Administration is authenticated on literal loopback; redirects and HTTP proxies are disabled.
 - The companion runs without root, capabilities or Docker access. Its writable scope is app data, temporary storage and the Home folder granted in Umbrel.
 - The approved Mac can access the offered Home catalog. Mac selection controls downloads; it is not a server-side permission boundary against a compromised paired Mac.
@@ -14,13 +14,17 @@ Cache is in development. It has not had an independent security audit and is not
 
 Cache operates without a hosted Cache service or analytics. Syncthing's public discovery and encrypted relays are enabled after setup: discovery can learn device IDs and network addresses; relays can observe connection metadata, not file contents. Local discovery announces the device on the local network. Usage reports, crash reports and automatic router port mapping are disabled.
 
+The Mac checks GitHub's release infrastructure for updates once a day. Downloading and installing wait for the user's click. Feeds and archives require EdDSA signatures; distributed apps require Developer ID and notarization. Update keys remain in the publisher's Keychain. Updates wait for safe engine shutdown and never reset sync state.
+
 Files are ordinary readable copies on each device. Cache does not add encryption at rest; use platform disk encryption and protect both devices. Git folders, environment files and other hidden files inside selected folders are eligible for sync unless excluded by the user's rules.
 
 Private state stays in `~/Library/Application Support/Cache/Sync` on the Mac and `/data` inside the companion. Local `.cacheignore` rules stay local. Build outputs, diagnostics and deployment credentials must never enter a source release or container image.
 
 ## Limits
 
-One Mac per companion. A supported disconnect/revoke flow is still required before public release. A compromised Mac, Umbrel account or host OS is outside the transport boundary. Sync propagates deletions; version history is not a complete backup.
+One Mac per companion. **Manage connection** on Umbrel revokes the approved Mac through authenticated, same-origin consent. Revocation keeps files and history; it cannot erase copies already held by a lost Mac. Reapproval is explicit. Interrupted changes retain a private journal and stop sync when state is uncertain.
+
+A compromised Mac, Umbrel account or host OS is outside the transport boundary. Sync propagates deletions; version history is not a complete backup. Only the latest published release will receive security fixes during initial development.
 
 ## Reporting
 

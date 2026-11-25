@@ -1,14 +1,18 @@
 """Coordinate top-level folder names over the already paired Syncthing peer.
 
 One writer per manifest. Requests never authorize another peer, arbitrary paths,
-merges or deletions. The journal makes an interrupted directory move recoverable.
+merges or deletions. A folder removed on the Mac is moved into Home/.cache-removed,
+never deleted. The journal makes an interrupted directory move recoverable.
 """
 import ctypes
 import json
 import os
 from pathlib import Path
 import re
+import time
 import unicodedata
+
+REMOVED = ".cache-removed"
 
 
 def key(name):
@@ -86,7 +90,7 @@ class Catalog:
     def refresh(self):
         from engine import atomic_json, valid_name
         engine = self.engine
-        if not engine.record.get("catalog"):
+        if not engine.record.get("catalog") or not engine.record.get("peer"):
             return
         self.configure()
         pending = engine.record.get("catalogPending")
@@ -98,6 +102,9 @@ class Catalog:
         if file.is_symlink() or not file.is_file() or file.stat().st_size > 262144:
             raise ValueError("The folder request could not be verified.")
         value = json.loads(file.read_text())
+        if (isinstance(value, dict) and value.get("deviceID") != engine.record["peer"]["deviceID"]
+                and value.get("deviceID") in engine.record.get("revokedPeers", [])):
+            return  # Retain the prior Mac's manifest, but never replay its requests.
         if (not isinstance(value, dict) or value.get("version") != 1
                 or value.get("deviceID") != engine.record["peer"]["deviceID"]
                 or not isinstance(value.get("requests"), list) or len(value["requests"]) > 256):
@@ -105,7 +112,8 @@ class Catalog:
         replies = []
         tokens, ids = set(), set()
         for request in value["requests"]:
-            if (not isinstance(request, dict) or set(request) - {"token", "id", "name", "previousName"}
+            if (not isinstance(request, dict) or set(request) - {"token", "id", "name", "previousName", "remove"}
+                    or request.get("remove") not in (None, True)
                     or not isinstance(request.get("token"), str)
                     or not re.fullmatch(r"[a-f0-9-]{36}", request["token"])
                     or not isinstance(request.get("id"), str) or not valid_name(request.get("name"))
@@ -126,7 +134,7 @@ class Catalog:
                 reply["error"] = str(error)
             replies.append(reply)
         output = self.path / "umbrel.json"
-        response = {"version": 1, "deviceID": engine.device_id, "replies": replies}
+        response = {"version": 1, "deviceID": engine.device_id, "replies": replies, "features": ["remove"]}
         if output.is_symlink() or (output.exists() and not output.is_file()):
             raise ValueError("The folder response could not be saved.")
         if not output.exists() or json.loads(output.read_text()) != response:
@@ -137,6 +145,8 @@ class Catalog:
         engine = self.engine
         if not valid_name(request["name"]):
             raise ValueError("Choose an ordinary folder name.")
+        if request.get("remove"):
+            return self.remove(request)
         engine.mounted()  # Verify the Home mount before touching any paths.
         metadata = next((f for f in engine.record["folders"] if f["id"] == request["id"]), None)
         pending = engine.record.get("catalogPending")
@@ -205,5 +215,60 @@ class Catalog:
             metadata = {"id": request["id"], "marker": ".stfolder"}
             engine.record["folders"].append(metadata)
         metadata.update(name=request["name"], slot=engine.home_slot(request["name"]))
+        engine.record.pop("catalogPending", None)
+        engine._save()
+
+    def removed_root(self):
+        root = self.engine.source_root / REMOVED
+        if root.is_symlink() or (root.exists() and not root.is_dir()):
+            raise ValueError("Home/.cache-removed is not an ordinary folder.")
+        return root
+
+    def removed_path(self, pending):
+        return self.removed_root() / pending["removedName"]
+
+    def remove(self, request):
+        """Set aside a folder the user removed from Cache on the Mac.
+
+        Journal, move the folder whole into Home/.cache-removed, then stop sharing it.
+        Nothing is deleted; restoring is moving it back into Home.
+        """
+        engine = self.engine
+        engine.mounted()  # Verify the Home mount before touching any paths.
+        pending = engine.record.get("catalogPending")
+        if pending and pending["request"] != request:
+            raise ValueError("Another folder change needs recovery first.")
+        metadata = next((f for f in engine.record["folders"] if f["id"] == request["id"]), None)
+        if metadata is None:
+            return  # Already set aside, or never shared: nothing to touch.
+        if metadata["name"] != request["name"]:
+            raise ValueError("This folder also changed on Umbrel, so it was kept there.")
+        source = engine.source_root / metadata["name"]
+        peers = {engine.device_id, engine.record["peer"]["deviceID"]}
+        config = engine.api("config")
+        folder = next((f for f in config["folders"] if f["id"] == request["id"]), None)
+        if folder is not None and (folder.get("path") != str(source) or folder.get("type") != "sendreceive"
+                                   or {d["deviceID"] for d in folder.get("devices", [])} != peers):
+            raise ValueError("The shared folder configuration changed.")
+        if not pending:
+            if folder is None:
+                raise ValueError("The shared folder configuration changed.")
+            pending = {"request": request, "sourceIdentity": identity(source),
+                       "removedName": f'{metadata["name"]} {time.strftime("%Y-%m-%d %H.%M.%S")}'}
+            engine.record["catalogPending"] = pending
+            engine._save()
+        destination = self.removed_path(pending)
+        if destination.exists() or destination.is_symlink():
+            if identity(destination) != pending["sourceIdentity"]:
+                raise ValueError("The removed folder could not be verified.")
+        else:
+            if identity(source) != pending["sourceIdentity"]:
+                raise ValueError("The folder changed on Umbrel during removal, so it was kept.")
+            destination.parent.mkdir(exist_ok=True)
+            move(source, destination)
+        if folder is not None:
+            config["folders"].remove(folder)
+            engine.api("config", "PUT", config)
+        engine.record["folders"].remove(metadata)
         engine.record.pop("catalogPending", None)
         engine._save()

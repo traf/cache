@@ -32,6 +32,18 @@ def main():
     parser = argparse.ArgumentParser(prog="cache", description="Cache development commands")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="Rebuild and reopen the Mac app")
+    package = commands.add_parser("package", help="Build a universal Mac disk image for local review")
+    package.add_argument("--identity", help="Developer ID Application certificate fingerprint; omit for a local preview")
+    package.add_argument("--output", help="New output directory inside .build")
+    notarize = commands.add_parser("notarize", help="Notarize and staple a signed local candidate")
+    notarize.add_argument("candidate")
+    notarize.add_argument("--output", required=True)
+    notarize.add_argument("--profile", required=True, help="Saved Keychain notarization profile")
+    notarize.add_argument("--identity", required=True, help="Developer ID Application certificate fingerprint")
+    appcast = commands.add_parser("appcast", help="Prepare signed update feeds from a notarized package")
+    appcast.add_argument("candidate")
+    appcast.add_argument("--output", required=True)
+    appcast.add_argument("--account", default="cache-updates")
     version = commands.add_parser("version", help="Check or advance the shared release version")
     version.add_argument("target", nargs="?", help="patch, minor, major or an explicit newer version")
     update = commands.add_parser("update", help="Install the latest prepared companion update on Umbrel")
@@ -45,6 +57,23 @@ def main():
         if args.command == "update":
             from remote import update_umbrel
             return update_umbrel(args.host)
+        if args.command in ("notarize", "appcast"):
+            options = [args.candidate, "--output", args.output]
+            if args.command == "notarize":
+                options += ["--profile", args.profile, "--identity", args.identity]
+            else:
+                options += ["--account", args.account]
+            subprocess.run([sys.executable, ROOT / f"scripts/mac/{args.command}.py", *options], cwd=ROOT, check=True)
+            return 0
+        if args.command == "package":
+            verified = subprocess.run([sys.executable, ROOT / "scripts/fetch-engine.py", "--universal", "--check"],
+                                      cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if verified.returncode:
+                subprocess.run([sys.executable, ROOT / "scripts/fetch-engine.py", "--universal"], cwd=ROOT, check=True)
+            subprocess.run([sys.executable, ROOT / "scripts/build.py", "--universal"], cwd=ROOT, check=True)
+            options = (["--identity", args.identity] if args.identity else []) + (["--output", args.output] if args.output else [])
+            subprocess.run([sys.executable, ROOT / "scripts/mac/package.py", *options], cwd=ROOT, check=True)
+            return 0
         quit_running_app()
         verified = subprocess.run([sys.executable, ROOT / "scripts/fetch-engine.py", "--check"],
                                   cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

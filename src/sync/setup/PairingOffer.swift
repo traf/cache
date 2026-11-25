@@ -74,8 +74,14 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     }
 
     public func replacing(_ folder: Folder) throws -> Self {
-        var values = folders.filter { $0.id != folder.id }
-        values.append(folder)
+        try with(folders.filter { $0.id != folder.id } + [folder])
+    }
+
+    public func removing(_ id: String) throws -> Self {
+        try with(folders.filter { $0.id != id })
+    }
+
+    private func with(_ values: [Folder]) throws -> Self {
         let result = Self(format: format, version: version, deviceID: deviceID, deviceName: deviceName,
                           macDeviceID: macDeviceID, folders: values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, catalogID: catalogID)
         return try Self.decode(JSONEncoder().encode(result), for: macDeviceID)

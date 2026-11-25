@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 from catalog import Catalog, identity as folder_identity
+import connections
 import re
 import secrets
 import subprocess
@@ -44,6 +45,11 @@ def atomic_json(path, value):
             file.flush()
             os.fsync(file.fileno())
         os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -121,6 +127,9 @@ class Engine:
                 if self.record.get("version") != 1:
                     raise ValueError("Unsupported private configuration.")
                 self._read_identity()
+                if connections.journal_path(self).exists() or connections.journal_path(self).is_symlink():
+                    connections.resume(self)
+                    return
                 self._audit()
                 self._start()
                 if self.record.get("catalog"):
@@ -180,6 +189,8 @@ class Engine:
             if not self.running or self.record is None or device_id == self.device_id or (self.record["peer"] and self.record["peer"]["deviceID"] != device_id):
                 raise ValueError("Cache is already connected to another Mac, or is not ready yet.")
             self._check_grants()
+            if self.record.get("revokedPeers") and not self.record["peer"]:
+                connections.change(self, {"deviceID": device_id, "name": device_name})
             selected = dict(selected)
             for existing in self.record["folders"]:
                 if existing["slot"] in selected and selected[existing["slot"]] != existing["name"]:
@@ -245,7 +256,7 @@ class Engine:
     def refresh_folder_requests(self):
         """Check the tiny request file without repeatedly enumerating Home."""
         with self.lock:
-            if not self.running or self.grants is not None or not self.record or not self.record.get("catalog"):
+            if not self.running or self.grants is not None or not self.record or not self.record.get("catalog") or not self.record.get("peer"):
                 return
             try:
                 file = self.data / "catalog/mac.json"
@@ -312,6 +323,13 @@ class Engine:
                 raise ValueError("The Home folder list is too large for this version of Cache.")
             return offer
 
+    def revoke(self, device_id, consent):
+        with self.lock:
+            if consent != "revoke" or not self.record or not self.record.get("peer") or self.record["peer"]["deviceID"] != device_id:
+                raise ValueError("The connected Mac changed. Reload Cache before revoking access.")
+            connections.change(self, None)
+            return {"revoked": True}
+
     def status(self):
         with self.lock:
             base = {"engine": "running" if self.running else "notStarted", "deviceID": self.device_id,
@@ -358,9 +376,9 @@ class Engine:
             result = response.read()
             return json.loads(result) if result else None
 
-    def _start(self):
+    def _start(self, *, paused=False):
         self.child = subprocess.Popen([self.executable, "serve", f"--home={self.home}", f"--gui-address=127.0.0.1:{self.port}",
-                                       "--no-browser", "--no-upgrade", "--no-restart", "--no-port-probing"],
+                                       "--no-browser", "--no-upgrade", "--no-restart", "--no-port-probing", *(["--paused"] if paused else [])],
                                       env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "STNORESTART": "1", "STNOUPGRADE": "1"},
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(50):
@@ -391,7 +409,11 @@ class Engine:
             return grants[folder["slot"]]["path"]
         pending = self.record.get("catalogPending")
         if pending and pending["request"]["id"] == folder["id"] and pending.get("sourceIdentity"):
-            destination = self.source_root / pending["request"]["name"]
+            # An interrupted rename or removal: the folder is at its journaled destination.
+            if pending["request"].get("remove"):
+                destination = Catalog(self).removed_path(pending)
+            else:
+                destination = self.source_root / pending["request"]["name"]
             if folder_identity(destination) == pending["sourceIdentity"]:
                 return destination
         raise ValueError("A granted source is unavailable.")
@@ -436,10 +458,17 @@ class Engine:
                         or added.findtext("markerName") != ".stfolder"
                         or {d.get("id") for d in added.findall("device")} != expected_devices):
                     raise ValueError("Unexpected interrupted folder configuration.")
-        if set(folders) != {folder["id"] for folder in self.record["folders"]}:
+        expected = {folder["id"] for folder in self.record["folders"]}
+        if pending and pending["request"].get("remove"):
+            # An interrupted removal may already have stopped sharing its folder.
+            expected.discard(pending["request"]["id"])
+            folders.pop(pending["request"]["id"], None)
+        if set(folders) != expected:
             raise ValueError("Unexpected folder configuration.")
         grants = self.mounted()
         for metadata in self.record["folders"]:
+            if metadata["id"] not in folders:
+                continue  # The interrupted removal above; recovered by Catalog.refresh().
             value = folders[metadata["id"]]
             paths = {str(self.folder_path(metadata))}
             if pending and pending["request"]["id"] == metadata["id"]:

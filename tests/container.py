@@ -107,9 +107,18 @@ assert Path('/umbrel-home/Fixture/keep.txt').read_text()=='source survives'
 ''')
             print('PASS', platform, 'root-owned new folder leaves existing engine and saved catalog intact', flush=True)
             first = inside("print(request('/api/status')['deviceID'])")
+            inside('''from pathlib import Path
+state=request('/api/status')
+peer=state['pairedDevice']['deviceID']
+assert request('/api/revoke',{'deviceID':peer,'consent':'revoke'},state['csrf'])=={'revoked':True}
+assert request('/api/status')['pairedDevice'] is None
+assert Path('/umbrel-home/Fixture/keep.txt').read_text()=='source survives'
+''')
             docker('restart', '--time', '30', name)
             assert wait_ready() == 'running'
             assert inside("print(request('/api/status')['deviceID'])") == first
+            assert inside("print(request('/api/status')['pairedDevice'] is None)") == 'True'
+            print('PASS', platform, 'authenticated revocation survives restart without resetting identity or files', flush=True)
             docker('stop', '--time', '30', name)
             docker('rm', name)
             docker('volume', 'rm', volumes[0])

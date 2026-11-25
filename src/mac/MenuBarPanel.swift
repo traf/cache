@@ -8,7 +8,7 @@ final class MenuBarLayout {
 
 /// All pages share one surface inside a transparent AppKit panel.
 struct MenuBarPanel: View {
-    enum Page { case home, setup, folders, activity, settings, connections, recovery }
+    enum Page { case home, setup, folders, activity, settings, connections, recovery, updates }
 
     /// The hosting view stays alive while the panel is hidden.
     struct State {
@@ -23,26 +23,32 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            switch state.page {
-            case .home:
-                if model.isConfigured {
-                    StatusView(model: model, maximumHeight: contentHeight, navigate: navigate)
-                } else {
-                    OnboardingView(model: model, maximumHeight: contentHeight, navigate: navigate)
+            if model.installation.required {
+                InstallView(maximumHeight: contentHeight)
+            } else {
+                switch state.page {
+                case .home:
+                    if model.isConfigured {
+                        StatusView(model: model, maximumHeight: contentHeight, navigate: navigate)
+                    } else {
+                        OnboardingView(model: model, maximumHeight: contentHeight, navigate: navigate)
+                    }
+                case .setup:
+                    SetupView(model: model, maximumHeight: contentHeight, back: back)
+                case .folders:
+                    FolderSettingsView(model: model, maximumHeight: contentHeight, selection: $state.folderSelection,
+                                       cancel: back, save: saveFolders)
+                case .activity:
+                    ActivityView(model: model, maximumHeight: contentHeight, back: back)
+                case .settings:
+                    SettingsView(model: model, maximumHeight: contentHeight, navigate: navigate, back: back)
+                case .connections:
+                    ConnectionsView(model: model, maximumHeight: contentHeight, back: { state.page = .settings })
+                case .recovery:
+                    RecoveryView(model: model, maximumHeight: contentHeight, back: back)
+                case .updates:
+                    UpdateView(driver: model.updates.driver, maximumHeight: contentHeight, back: back)
                 }
-            case .setup:
-                SetupView(model: model, maximumHeight: contentHeight, back: back)
-            case .folders:
-                FolderSettingsView(model: model, maximumHeight: contentHeight, selection: $state.folderSelection,
-                                   cancel: back, save: saveFolders)
-            case .activity:
-                ActivityView(model: model, maximumHeight: contentHeight, back: back)
-            case .settings:
-                SettingsView(model: model, maximumHeight: contentHeight, navigate: navigate, back: back)
-            case .connections:
-                ConnectionsView(maximumHeight: contentHeight, back: { state.page = .settings })
-            case .recovery:
-                RecoveryView(model: model, maximumHeight: contentHeight, back: back)
             }
         }
         .padding(CacheTheme.inset)
@@ -66,6 +72,7 @@ struct MenuBarPanel: View {
             }
         }
         .onChange(of: model.setupRequest) { _, _ in state.page = .setup }
+        .onChange(of: model.updatesRequest) { _, _ in state.page = .updates }
         .alert("Cache needs attention", isPresented: Binding(get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK", role: .cancel) { model.actionError = nil }
         } message: { Text(model.actionError ?? "") }

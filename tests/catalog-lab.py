@@ -81,10 +81,12 @@ def run():
                 mac.api('config/folders/' + folder_id, 'PUT', value)
                 return target
 
-            def request(folder_id, name, previous=None):
+            def request(folder_id, name, previous=None, remove=False):
                 value = {'id': folder_id, 'name': name, 'token': str(uuid.uuid4())}
                 if previous is not None:
                     value['previousName'] = previous
+                if remove:
+                    value['remove'] = True
                 catalog_path = control / 'mac.json'
                 temporary_path = control / '.next.json'
                 temporary_path.write_text(json.dumps({'version': 1, 'deviceID': mac.id, 'requests': [value]}))
@@ -195,6 +197,29 @@ def run():
             mac.api('db/scan', 'POST', folder=doc_id)
             lab.wait_for('recovered transfer', lambda: lab.matches(sources / 'notes', 'after-recovery.txt', b'still syncing'))
             print('PASS interrupted rename recovers its journal and resumes transfers', flush=True)
+
+            # Moving a folder out of ~/Cache: the Mac stops sharing it, then asks
+            # Umbrel to set its copy aside. Every file survives on both sides.
+            outside = root / 'moved-out'
+            docs.rename(outside)
+            mac.api('config/folders/' + doc_id, 'DELETE')
+            value = request(doc_id, 'notes', 'notes', remove=True)
+            assert 'error' not in response(value)
+            [kept] = (sources / '.cache-removed').iterdir()
+            for name, content in [('original.txt', 'keep original'), ('after-recovery.txt', 'still syncing')]:
+                assert (kept / name).read_text() == content
+                assert (outside / name).read_text() == content
+            assert not (sources / 'notes').exists()
+            assert doc_id not in {f['id'] for f in engine.record['folders']}
+            assert doc_id not in {f['id'] for f in engine.export()['folders']}
+            engine.stop()
+            engine = pairing.IsolatedEngine(root / 'companion', sources, port, sync_port)
+            engine.restore()
+            assert engine.running, engine.problem
+            engine.refresh_home()
+            assert doc_id not in {f['id'] for f in engine.export()['folders']}
+            assert len(list((sources / '.cache-removed').iterdir())) == 1
+            print('PASS removed folder is set aside whole on Umbrel, kept on the Mac and stays out after restart', flush=True)
         finally:
             engine.stop()
             if mac:

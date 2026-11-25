@@ -1,0 +1,55 @@
+# Mac distribution
+
+## Install
+
+1. Download the signed, notarized DMG from a published release.
+2. Drag **Cache** onto **Applications**, eject the image and open Cache.
+3. Approve the Mac through Umbrel, choose folders and select **Start syncing**.
+
+Finder owns installation. A distribution copy outside `/Applications` or `~/Applications` shows **Install Cache** inside the menu-bar panel; it cannot restore sync, pair or register for login. First setup opens automatically. Configured launches restore quietly. **Launch at login** is opt-in.
+
+| Location | Purpose |
+| --- | --- |
+| `Applications/Cache.app` | Replaceable app and bundled engine |
+| `~/Library/Application Support/Cache/Sync` | Private identity, configuration, indexes and recovery |
+| `~/Cache` | Users' files and existing markers |
+
+Replacing or removing the app never resets the other two locations. Revoke a lost Mac through **Manage connection** on Umbrel; uninstalling alone does not revoke access.
+
+## Compatibility
+
+The universal package requires **macOS 14+ on Apple silicon** or **macOS 26+ on Intel**. These are verified binary requirements, including Syncthing and Sparkle helpers. Clean-machine checks on the minimum versions remain required. Never lower a binary's declared minimum to claim support.
+
+Public builds use `io.github.traf.cache`; development builds use `local.cache.mac`. Both retain the same private session directory. A kernel-held lock prevents simultaneous access. Public builds read only the old Umbrel hostname preference. For the first development-to-public transition, quit the development copy and turn off its login item before installing; opt into login again in the public app. Ordinary public updates keep the identifier unchanged.
+
+## Prepare
+
+```sh
+cache package
+cache package --identity CERTIFICATE_SHA1 --output .build/distribution/candidate
+cache notarize .build/distribution/candidate --output .build/distribution/notarized --profile PROFILE --identity CERTIFICATE_SHA1
+cache appcast .build/distribution/notarized --output .build/distribution/release
+```
+
+Use `python3 scripts/cache` when the shortcut is not installed. Commands publish nothing. Every output directory must be new; interrupted work stays available. Without a signing identity, packaging creates an ad-hoc preview only.
+
+| Tool | Responsibility |
+| --- | --- |
+| `scripts/mac/package.py` | Universal bundle, explicit file allowlist, dependency checks, nested signing and DMG |
+| `scripts/mac/notarize.py` | Exact candidate checks, Apple submissions, app/DMG stapling and Gatekeeper checks |
+| `scripts/mac/appcast.py` | Signed archive, separate architecture feeds and final checksums |
+| `scripts/mac/tools.py` | Checksum-pinned upstream Sparkle tools |
+
+Builds use separate `.build/mac-universal` and `.build/engine-universal` output. Staging copies bytes without local filesystem metadata. `package.json` binds the exact app and image hashes. Notarization requires **Accepted** for both app and DMG; receipts remain private. A failed run never produces a completed release record. Retain its receipts for inspection, then use a fresh output directory to retry.
+
+Keep the Developer ID certificate and notarization credentials in Keychain. Apple's signature exposes the certificate's publisher name. The `cache-updates` Keychain account holds the EdDSA private key; only its public key and HTTPS feed URL belong in `src/mac/updates/config.json`. macOS may ask to authorize Sparkle's signing tool. Never export keys into the repository.
+
+## Updates
+
+[Sparkle 2](https://sparkle-project.org/documentation/) verifies and replaces the app. Cache presents checks, progress and install actions inside its existing panel. Cache checks quietly once a day and shows **Update to x.y.z** in the panel when a signed update exists. One click downloads, stops sync safely, installs and reopens. Background checks never open the panel or report failures; automatic downloads and system profiling stay disabled. Checking contacts GitHub and its download infrastructure, which can observe request metadata.
+
+Feeds and archives require EdDSA signatures; app releases also require Developer ID and notarization. Each architecture gets its own signed feed and minimum OS requirement. Publish both feeds beside the exact DMG and checksums in the approved GitHub release. Do not edit a signed feed or artifact afterward.
+
+Setup, selection changes and restoration block update checks. Installation uses the normal quit path and waits for the engine to stop; a failed stop cancels termination. Replacement never owns user files or private sync state. Disposable tests cover the stop gate, retained state, signature tampering and interrupted packaging. Actual Sparkle replacement, quarantine, offline first launch and login still need clean-Mac verification before shipping.
+
+References: [Apple distribution](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) · [Notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) · [Release checks](release.md)

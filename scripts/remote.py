@@ -29,7 +29,10 @@ def guarded_access(host):
 
 def guarded_update(ssh, bundle, record):
     command = 'sudo -n /home/cache-update/guard.py '
-    current = json.loads(subprocess.check_output(ssh + [command + '--status'], text=True))['version']
+    try:
+        current = json.loads(subprocess.check_output(ssh + [command + '--status'], text=True))['version']
+    except subprocess.CalledProcessError:
+        return None  # The helper only reads state here; nothing has changed yet.
     target = record['update']['toVersion']
     if version(current) >= version(target):
         print(f'Cache {current} is already up to date.')
@@ -81,7 +84,10 @@ def update_umbrel(host=None):
             raise ValueError("Use an SSH destination such as umbrel@umbrel.local")
         options = ssh_options(host)
         if guarded_access(host):
-            return guarded_update(['ssh', '-T', *options, host], bundle, record)
+            result = guarded_update(['ssh', '-T', *options, host], bundle, record)
+            if result is not None:
+                return result
+            print("The scoped helper can't read this install. Continuing with your Umbrel password.", flush=True)
         target = record["update"]["toVersion"]
         print(f"Checking Cache on {host}. Use your Umbrel password if asked.", flush=True)
         with tempfile.TemporaryDirectory(prefix="cache-ssh-") as directory:

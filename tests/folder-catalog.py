@@ -116,6 +116,74 @@ class FolderCatalogTests(unittest.TestCase):
         self.assertEqual(self.config["folders"][0]["path"], str(self.home / "docs"))
         self.assertNotIn("catalogPending", self.engine.record)
 
+    def shared(self, name="life-backups"):
+        request = self.request(name)
+        self.catalog.apply(request)
+        (self.home / name / "notes.txt").write_text("keep")
+        return dict(request, token="22345678-1234-1234-1234-123456789abc", previousName=name, remove=True)
+
+    def removed(self):
+        return list((self.home / ".cache-removed").iterdir())
+
+    def test_removal_sets_folder_aside_whole_and_stops_sharing(self):
+        request = self.shared()
+        self.catalog.apply(request)
+        self.catalog.apply(request)  # A repeated request touches nothing.
+        [kept] = self.removed()
+        self.assertTrue(kept.name.startswith("life-backups "))
+        self.assertEqual((kept / "notes.txt").read_text(), "keep")
+        self.assertTrue((kept / ".stfolder").is_dir())
+        self.assertFalse((self.home / "life-backups").exists())
+        self.assertEqual(self.config["folders"], [])
+        self.assertEqual(self.engine.record["folders"], [])
+        self.assertNotIn("catalogPending", self.engine.record)
+        self.assertNotIn(".cache-removed", {v["path"].name for v in self.engine.mounted().values()})
+
+    def test_interrupted_removal_resumes_without_losing_files(self):
+        request = self.shared()
+        original = self.engine.api
+        def interrupted(endpoint, method="GET", body=None, **query):
+            if method == "PUT":
+                raise OSError("interrupted")
+            return original(endpoint, method, body, **query)
+        self.engine.api = interrupted
+        with self.assertRaises(OSError):
+            self.catalog.apply(request)
+        pending = self.engine.record["catalogPending"]
+        [kept] = self.removed()
+        self.assertEqual(self.engine.folder_path(self.engine.record["folders"][0]), kept)
+        with self.assertRaises(ValueError):
+            self.catalog.apply(self.request("other"))  # Nothing else runs over the journal.
+        self.engine.api = original
+        self.catalog.apply(pending["request"])
+        self.assertEqual((kept / "notes.txt").read_text(), "keep")
+        self.assertEqual(self.config["folders"], [])
+        self.assertNotIn("catalogPending", self.engine.record)
+
+    def test_removal_keeps_a_folder_renamed_on_umbrel(self):
+        renamed = self.shared()
+        (self.home / "life-backups").rename(self.home / "backups")
+        self.engine.record["folders"][0]["name"] = "backups"
+        with self.assertRaises(ValueError):
+            self.catalog.apply(renamed)
+        self.assertEqual((self.home / "backups/notes.txt").read_text(), "keep")
+        self.assertFalse((self.home / ".cache-removed").exists())
+
+    def test_removal_keeps_a_folder_replaced_on_umbrel(self):
+        replaced = self.shared()
+        self.engine.record["catalogPending"] = {"request": replaced, "sourceIdentity": [0, 0], "removedName": "life-backups x"}
+        with self.assertRaises(ValueError):
+            self.catalog.apply(replaced)
+        self.assertEqual((self.home / "life-backups/notes.txt").read_text(), "keep")
+        self.assertEqual(len(self.config["folders"]), 1)
+
+    def test_removal_refuses_a_shortcut_in_place_of_the_removed_folder(self):
+        request = self.shared()
+        (self.home / ".cache-removed").symlink_to(self.temporary.name)
+        with self.assertRaises(ValueError):
+            self.catalog.apply(request)
+        self.assertEqual((self.home / "life-backups/notes.txt").read_text(), "keep")
+
     def test_unrelated_id_and_path_escape_are_rejected(self):
         for request in [dict(self.request(), id="unrelated"), self.request("../outside")]:
             with self.assertRaises(ValueError):

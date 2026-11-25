@@ -21,11 +21,11 @@ async function loadRecovery() {
     recoveryFolders = await request('/api/recovery/folders');
     recoveryFolders.sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
     element('recovery-folder').replaceChildren(new Option('All folders', ''), ...recoveryFolders.map(folder => new Option(folder.name, folder.id)));
-    element('recovery-controls').disabled = !recoveryFolders.length;
+    element('recovery-controls').inert = !recoveryFolders.length;
     if (!recoveryFolders.length) { renderArchive(); recoveryMessage('No shared folders yet.'); return; }
     await loadArchive();
   } catch (error) {
-    element('recovery-controls').disabled = true;
+    element('recovery-controls').inert = true;
     element('recovery-files').setAttribute('aria-busy', 'false');
     element('recovery-count').textContent = 'Unavailable';
     recoveryMessage(error.message);

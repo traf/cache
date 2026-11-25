@@ -7,24 +7,7 @@ extension EngineSession {
     var catalogDirectory: URL { directory.appendingPathComponent("catalog", isDirectory: true) }
 
     func resolvedFolder(_ folder: PairingOffer.Folder, marker: String) throws -> URL {
-        let original = localRoot.appendingPathComponent(folder.name, isDirectory: true)
-        let anchor = record.folderIdentities?[folder.id]
-        if let current = try? FolderCatalog.Identity.read(original) {
-            guard anchor == nil || current == anchor else { throw SetupError.unsafeConfiguration }
-            let same = try FolderCatalog.directories(in: localRoot).filter { (try? FolderCatalog.Identity.read($0)) == current }
-            guard same.count == 1 else { throw SetupError.unsafeConfiguration }
-            return same[0]
-        }
-        let candidates = try FolderCatalog.directories(in: localRoot).filter { path in
-            if let anchor { return (try? FolderCatalog.Identity.read(path)) == anchor }
-            // Older installations have no saved inode yet. Their existing marker
-            // carries the folder ID; use it only to locate, never create/repair it.
-            guard marker == ".cache-source-" + folder.id else { return false }
-            let file = path.appendingPathComponent(marker)
-            return FolderSafety.hasNoSymlinkComponents(file) && (try? String(contentsOf: file, encoding: .utf8)) == folder.id
-        }
-        guard candidates.count == 1 else { throw EngineError.missingFolder(folder.name) }
-        return candidates[0]
+        try FolderCatalog.resolve(folder, anchor: record.folderIdentities?[folder.id], in: localRoot, marker: marker)
     }
 
     @discardableResult
@@ -36,16 +19,33 @@ extension EngineSession {
         var saved = false
         record.folderIdentities = record.folderIdentities ?? [:]
         record.folderRequests = record.folderRequests ?? [:]
+        let removing = self.removing
+        var missing: [PairingOffer.Folder] = []
         // Record identities even before the companion supports the catalog. This
         // lets later renames be recognized for native .stfolder installations.
-        for metadata in initial.folders where record.retained.contains(metadata.id) {
-            guard let index = folders.firstIndex(where: { $0["id"] as? String == metadata.id }),
-                  let marker = folders[index]["markerName"] as? String,
+        for metadata in initial.folders where record.retained.contains(metadata.id) && !removing.contains(metadata.id) {
+            guard let index = folders.firstIndex(where: { $0["id"] as? String == metadata.id }) else {
+                // Only an interrupted removal of an unselected copy leaves this gap.
+                guard !record.selected.contains(metadata.id) else { throw SetupError.unsafeConfiguration }
+                missing.append(metadata)
+                continue
+            }
+            guard let marker = folders[index]["markerName"] as? String,
                   folders[index]["path"] as? String == localRoot.appendingPathComponent(metadata.name).path else {
                 throw SetupError.unsafeConfiguration
             }
-            let path = try resolvedFolder(metadata, marker: marker)
+            let path: URL
+            do { path = try resolvedFolder(metadata, marker: marker) } catch EngineError.missingFolder {
+                missing.append(metadata)
+                continue
+            }
+            missingSince.removeValue(forKey: metadata.id)
             try verifyMarker(at: path, id: metadata.id, name: marker)
+            if record.rootIdentity == nil {
+                // A synced folder found inside ~/Cache proves this is the original root.
+                record.rootIdentity = try FolderCatalog.Identity.read(localRoot)
+                try persist()  // Saved now: a missing folder below stops this pass.
+            }
             let anchor = try FolderCatalog.Identity.read(path)
             if record.folderIdentities?[metadata.id] == nil {
                 record.folderIdentities?[metadata.id] = anchor
@@ -64,6 +64,15 @@ extension EngineSession {
                 try installIgnoreRules(for: [path])
                 changed = true
             }
+        }
+        for metadata in missing {
+            try leaveCache(metadata, folders: &folders)
+            changed = true
+        }
+        // Finish a removal interrupted before the engine forgot the folder.
+        if folders.contains(where: { removing.contains($0["id"] as? String ?? "") }) {
+            folders.removeAll { removing.contains($0["id"] as? String ?? "") }
+            changed = true
         }
         if changed {
             config["folders"] = folders
@@ -93,7 +102,7 @@ extension EngineSession {
                 // A second rename while its first request is in flight is not a
                 // new folder. Its stored directory identity still belongs to it.
                 let anchor = try FolderCatalog.Identity.read(path)
-                if record.folderIdentities?.values.contains(anchor) == true { continue }
+                if record.folderIdentities?.values.contains(where: { $0.matches(anchor) }) == true { continue }
                 guard (record.folderRequests?.count ?? 0) < 256 else { throw SetupError.unsafeConfiguration }
                 let id = prefix + "local-" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
                 record.folderRequests?[id] = FolderCatalog.Request(id: id, name: path.lastPathComponent, previousName: nil)
@@ -107,6 +116,37 @@ extension EngineSession {
                                 to: catalogDirectory.appendingPathComponent("mac.json"))
         if let replyError { throw FolderChangeError(message: replyError) }
         return changed || initial != offer
+    }
+
+    /// Stop syncing a folder the user moved or deleted out of ~/Cache.
+    ///
+    /// Throws until the departure is certain and has lasted a few seconds, so an
+    /// unmounted disk, replaced root or move in progress never looks like a removal.
+    /// A selected folder is then journaled for Umbrel, which moves its copy aside.
+    /// An unselected copy only left this Mac, so Umbrel keeps its folder.
+    private func leaveCache(_ metadata: PairingOffer.Folder, folders: inout [[String: Any]]) throws {
+        guard record.folderRequests?[metadata.id] == nil,
+              let anchor = record.folderIdentities?[metadata.id], let root = record.rootIdentity,
+              FolderCatalog.departed(metadata, anchor: anchor, from: localRoot, rootAnchor: root) else {
+            missingSince.removeValue(forKey: metadata.id)
+            throw EngineError.missingFolder(metadata.name)
+        }
+        let since = missingSince[metadata.id] ?? Date()
+        missingSince[metadata.id] = since
+        guard Date().timeIntervalSince(since) >= 10 else { throw EngineError.missingFolder(metadata.name) }
+        missingSince.removeValue(forKey: metadata.id)
+        if record.selected.contains(metadata.id) {
+            guard try umbrelResponse()?.features?.contains("remove") == true else {
+                throw FolderChangeError(message: "\(metadata.name) left ~/Cache. Update Cache on Umbrel to finish removing it. Files remain in place.")
+            }
+            record.folderRequests?[metadata.id] = FolderCatalog.Request(id: metadata.id, name: metadata.name, previousName: metadata.name, remove: true)
+            record.selected.remove(metadata.id)
+            try persist()  // Journal first; restore finishes removing it from the engine.
+        } else {
+            record.retained.remove(metadata.id)
+            record.folderIdentities?.removeValue(forKey: metadata.id)
+        }
+        folders.removeAll { $0["id"] as? String == metadata.id }
     }
 
     private func configureCatalog(id: String) async throws -> Bool {
@@ -153,7 +193,8 @@ extension EngineSession {
         return true
     }
 
-    private func acceptFolderReplies() async throws -> String? {
+    /// Umbrel's latest replies, verified to come from the paired companion.
+    private func umbrelResponse() throws -> FolderCatalog.Response? {
         let file = catalogDirectory.appendingPathComponent("umbrel.json")
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
         guard FolderSafety.hasNoSymlinkComponents(file),
@@ -161,6 +202,11 @@ extension EngineSession {
               let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 262_144 else { throw SetupError.invalidOffer }
         let response = try JSONDecoder().decode(FolderCatalog.Response.self, from: Data(contentsOf: file))
         guard response.version == 1, response.deviceID == offer?.deviceID, response.replies.count <= 256 else { throw SetupError.invalidOffer }
+        return response
+    }
+
+    private func acceptFolderReplies() async throws -> String? {
+        guard let response = try umbrelResponse() else { return nil }
         var problem: String?
         for reply in response.replies {
             guard let request = record.folderRequests?[reply.id], request.token == reply.token, request.name == reply.name else { continue }
@@ -174,6 +220,12 @@ extension EngineSession {
                 continue
             }
             if request.previousName == nil, try await !acceptLocalFolder(request) { continue }
+            if request.remove == true {
+                // Umbrel has set its copy aside. Forget the folder on this Mac too.
+                record.retained.remove(request.id)
+                record.folderIdentities?.removeValue(forKey: request.id)
+                record.offer = try offer?.removing(request.id)
+            }
             record.failedFolderRequests?.remove(request.token)
             if record.folderRequests?[request.id]?.token == request.token { record.folderRequests?.removeValue(forKey: request.id) }
             try persist()
@@ -184,7 +236,7 @@ extension EngineSession {
     private func acceptLocalFolder(_ request: FolderCatalog.Request) async throws -> Bool {
         guard let offer, let identity else { throw SetupError.notReady }
         let path = try resolvedFolder(.init(id: request.id, name: request.name, bytes: nil), marker: ".stfolder")
-        guard try FolderCatalog.Identity.read(path) == record.folderIdentities?[request.id] else { throw SetupError.unsafeConfiguration }
+        guard try record.folderIdentities?[request.id]?.matches(FolderCatalog.Identity.read(path)) == true else { throw SetupError.unsafeConfiguration }
         try FolderSafety.validate(roots: [path], engineHome: directory)
         try installIgnoreRules(for: [path])
         var config = try await object("config")

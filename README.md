@@ -13,34 +13,42 @@
   <a href="SECURITY.md">Privacy</a>
 </p>
 
-Keep selected Umbrel folders in Finder, inside `~/Cache`. Work offline. Changes sync both ways through [Syncthing](https://syncthing.net).
+Pick Umbrel folders and they live in `~/Cache`, right in Finder. Work offline. Changes sync both ways over [Syncthing](https://syncthing.net), with no cloud in between.
 
-**In development** · Not yet available in the Umbrel App Store. [Release progress →](docs/release.md)
+> **In development.** Not in the Umbrel App Store yet. [Release progress →](docs/release.md)
 
 ## Use
 
-1. Open Cache on your Mac and approve it through your Umbrel login.
-2. Choose your folders, then select **Start syncing**.
-3. Use your files normally. Deselect a folder to pause it and keep both copies.
+1. Install Cache on Umbrel and on your Mac, then approve your Mac with your Umbrel login.
+2. Choose folders and select **Start syncing**.
+3. Use your files.
 
-Nothing transfers before you start. After setup, new folders in `~/Cache` sync automatically; new Umbrel folders wait for selection. Existing populated folders are never merged automatically.
+| You do this on your Mac | Cache does this |
+| --- | --- |
+| Edit, add or delete files | Same change on Umbrel |
+| Add a folder to `~/Cache` | Shares it with Umbrel |
+| Rename a folder | Renames it on Umbrel |
+| Move a folder out of `~/Cache` | Moves Umbrel's copy into `Home/.cache-removed` |
+| Deselect a folder | Pauses it and keeps both copies |
 
-Edits and deletions travel both ways. **Keep an independent backup.** Saved versions cover incoming changes only.
+Nothing transfers before you start, and existing folders are never merged. Cache never deletes a folder on its own.
+
+**Keep a real backup.** Sync spreads deletions, and saved versions cover incoming changes only.
 
 ## Build
 
-Requires macOS 14+, Xcode 26+ and Python 3. From the source folder:
+macOS 14+ (Apple silicon) or 26+ (Intel), Xcode 26+ and Python 3:
 
 ```sh
 python3 scripts/cache run
 ```
 
-Downloads the verified engine, builds an unsigned app and opens it. The [Umbrel companion](docs/umbrel.md) requires umbrelOS 2.0+ and a separately prepared package.
+This fetches the verified engine, builds an unsigned app and opens it. The [Umbrel companion](docs/umbrel.md) needs umbrelOS 2.0+.
 
 ## Docs
 
-[Folders & recovery](docs/folders.md) · [Ignore rules](docs/ignores.md) · [Architecture](docs/architecture.md) · [Verification](docs/verification.md)
+[Folders](docs/folders.md) · [Ignore rules](docs/ignores.md) · [Architecture](docs/architecture.md) · [Distribution](docs/distribution.md) · [Verification](docs/verification.md)
 
 ---
 
-[MIT](LICENSE) · Syncthing: [MPL-2.0 & notices](src/sync/engine/NOTICE.md). Third-party names and artwork retain their owners' rights.
+[MIT](LICENSE) · [Syncthing notices](src/sync/engine/NOTICE.md) · [Sparkle notices](src/mac/updates/NOTICE.md) · Third-party names and artwork belong to their owners

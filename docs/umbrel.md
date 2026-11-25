@@ -26,12 +26,14 @@ Opening the page creates no identity. Browser approval offers the Home catalog; 
 ## Local images
 
 ```sh
-python3 scripts/fetch-engine.py
+python3 scripts/fetch-engine.py --licenses
 docker build --platform linux/amd64 -f src/umbrel/Dockerfile -t cache-companion:review-amd64 .
 python3 tests/container.py --platform linux/amd64 --image cache-companion:review-amd64
 ```
 
 Repeat with `linux/arm64` and `review-arm64`. Fixtures use new Docker volumes with no network or published ports. The Docker context admits only required source and license files.
+
+After publishing the Mac release, set `CACHE_MAC_DOWNLOAD_URL` to its stable HTTPS DMG URL in the reviewed Compose package. Until then the browser hides the download link.
 
 Raw container checks do not prove Umbrel installation, gateway behavior or native setup. Follow the [release checklist](release.md) for lifecycle validation.
 

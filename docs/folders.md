@@ -46,6 +46,14 @@ identity and asks Umbrel to rename the matching Home folder. A destination that
 already exists is refused, including case-insensitive name collisions. Cache
 does not merge or delete folders to resolve a collision.
 
+Moving or deleting a synced folder out of `~/Cache` removes it from Cache, like
+Dropbox. Cache acts only when the original `~/Cache` directory is still in place,
+the folder is gone under every name, and it stays gone for 10 seconds. A missing,
+replaced or remounted `~/Cache` stops sync instead. The Mac stops sharing the
+folder first, then Umbrel moves its copy whole into `Home/.cache-removed`.
+Nothing is deleted; move it back into Home to restore it. An unselected copy
+leaving the Mac changes nothing on Umbrel.
+
 Both apps need the folder-catalog update. The Mac can follow a local rename with
 an older companion, but Activity reports that Umbrel needs updating. No new
 local share starts until Umbrel acknowledges its empty destination and the Mac
@@ -69,6 +77,31 @@ Linux's atomic no-replace rename protects existing destinations. Interrupted
 moves retain a journal and directory identity for recovery; ambiguous changes
 stop rather than guessing. Renaming or deleting a source outside Cache is not
 interpreted as permission to move or delete another folder.
+
+Mac folder identity uses the volume's persistent UUID and the directory's file
+ID. Temporary device numbers can change after a reboot and are not used for
+new identity comparisons. Missing persistent IDs, replaced directories and
+different volumes fail closed; the generic `.stfolder` marker alone is not proof
+that a folder is the original.
+
+Older records upgrade only while their saved device number and file ID still
+match. Cache saves the exact previous session in its private recovery directory
+before migration. If a reboot has already invalidated that older identity,
+recovery requires a separate review of the original folders and saved state;
+Cache never guesses a replacement or resets pairing to bypass the check.
+
+## Disconnect and recovery
+
+Open **Manage connection** in Umbrel to revoke a Mac. This removes its engine
+sharing permissions while retaining folders, indexes, markers, pause state,
+versions and files on both devices. A lost Mac keeps any copies it already has.
+**Reconnect this Mac** in Cache requests a new Umbrel approval; a replacement
+Mac must also be explicitly approved and select its downloads.
+
+Connection changes write a private journal before changing engine permissions.
+Interrupted changes resume with transfers paused, verify the before/after
+configuration, and retain an immutable recovery copy. Uncertain state stops
+sync. Recovery remains available on Umbrel even without a paired Mac.
 
 ## Verification
 

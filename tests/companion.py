@@ -99,6 +99,22 @@ class CompanionTests(unittest.TestCase):
         self.denied(400, '/api/connect', body=['not a request'], csrf=self.server.csrf)
         self.engine.pair.assert_not_called()
 
+    def test_revoke_requires_same_origin_csrf_and_exact_current_peer(self):
+        self.engine.revoke = Mock(return_value={'revoked': True})
+        body = {'deviceID': PEER_ID, 'consent': 'revoke'}
+        self.denied(403, '/api/revoke', body=body)
+        self.denied(403, '/api/revoke', body=body, csrf=self.server.csrf, extra={'Origin': 'https://untrusted.example'})
+        self.denied(400, '/api/revoke', body={**body, 'path': '/untrusted'}, csrf=self.server.csrf)
+        self.engine.revoke.assert_not_called()
+        with self.request('/api/revoke', body=body, csrf=self.server.csrf) as response:
+            self.assertEqual(json.load(response), {'revoked': True})
+        self.engine.revoke.assert_called_once_with(PEER_ID, 'revoke')
+
+    def test_stale_revocation_cannot_disconnect_a_different_peer(self):
+        self.engine.record = {'peer': {'deviceID': OWN_ID, 'name': 'Other Mac'}}
+        self.denied(400, '/api/revoke', body={'deviceID': PEER_ID, 'consent': 'revoke'}, csrf=self.server.csrf)
+        self.assertEqual(self.engine.record['peer']['deviceID'], OWN_ID)
+
     def test_old_handoff_endpoint_is_removed(self):
         self.denied(404, '/api/handoff', body={'deviceID': PEER_ID}, csrf=self.server.csrf)
         self.engine.export.assert_not_called()

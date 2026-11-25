@@ -30,7 +30,7 @@ class IsolatedEngine(Engine):
         self.port = port or lab.free_port()
         self.sync_port = sync_port or lab.free_port()
 
-    def _start(self):
+    def _start(self, *, paused=False):
         # Applied before every process launch: no discovery, relays or external listeners.
         file = self.home / 'config.xml'
         tree = ET.parse(file)
@@ -41,7 +41,7 @@ class IsolatedEngine(Engine):
             options.remove(address)
         ET.SubElement(options, 'listenAddress').text = f'tcp://127.0.0.1:{self.sync_port}'
         tree.write(file)
-        super()._start()
+        super()._start(paused=paused)
 
 
 def run():
