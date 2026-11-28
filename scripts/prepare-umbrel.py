@@ -3,6 +3,7 @@
 
 import hashlib
 import argparse
+import base64
 import json
 from pathlib import Path
 import shutil
@@ -22,6 +23,22 @@ def sha256(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def add_icon(manifest):
+    """Embed Cache's icon for a hand-installed Umbrel.
+
+    The App Store package leaves `icon` out; Umbrel hosts official icons itself.
+    A private install has no store to supply one, so without this Umbrel shows a
+    blank grid.
+    """
+    icon = base64.b64encode((ROOT / "src/umbrel/web/icon.png").read_bytes()).decode()
+    lines = manifest.read_text().splitlines(keepends=True)
+    if any(line.startswith("icon:") for line in lines):
+        raise SystemExit("The store manifest must not include an icon.")
+    index = next(i for i, line in enumerate(lines) if line.startswith("name:"))
+    lines.insert(index + 1, f'icon: "data:image/png;base64,{icon}"\n')
+    manifest.write_text("".join(lines))
 
 
 def main():
@@ -70,6 +87,7 @@ def main():
 
     dest.mkdir(mode=0o700)
     shutil.copytree(ROOT / "src/umbrel/cache", dest / "cache")
+    add_icon(dest / "cache/umbrel-app.yml")
     compose = dest / "cache/docker-compose.yml"
     content = compose.read_text()
     if content.count(PLACEHOLDER) != 1:

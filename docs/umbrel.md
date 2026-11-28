@@ -10,7 +10,7 @@ The package in `src/umbrel/cache` targets **umbrelOS 2.0+**. It is a draft, not 
 | `docker-compose.yml` | Authenticated routing, storage and pinned image |
 | `data/.gitkeep` | Empty persistent-data directory |
 
-The image placeholder prevents installation until a reviewed public multi-architecture digest is supplied. `submission` stays empty until a real store PR exists. Official icons and gallery images are supplied through Umbrel's review process, not embedded in the manifest.
+The image placeholder prevents installation until a reviewed public multi-architecture digest is supplied. `submission` stays empty until a real store PR exists. Official icons and gallery images are supplied through Umbrel's review process, not embedded in the manifest. Private developer installs embed `src/umbrel/web/icon.png`, since no store supplies one.
 
 ## Runtime
 
