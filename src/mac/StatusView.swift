@@ -9,7 +9,7 @@ struct StatusView: View {
     var body: some View {
         PanelPage(maximumHeight: maximumHeight) {
             HStack(alignment: .center, spacing: 14) {
-                BrandIcon(.cache, size: 48)
+                BrandIcon(size: 48)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Cache").cacheText(.title).lineLimit(1)
                     HStack(spacing: 6) {

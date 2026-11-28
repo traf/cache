@@ -8,7 +8,7 @@ struct InstallView: View {
         PanelPage(maximumHeight: maximumHeight) {
             HStack {
                 Spacer()
-                BrandIcon(.cache).accessibilityHidden(true)
+                BrandIcon().accessibilityHidden(true)
                 Spacer()
             }
         } content: {

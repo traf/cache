@@ -1,67 +1,112 @@
+<br>
+
 <p align="center">
-  <img src="src/mac/Resources/cache-dark.png" width="88" height="88" alt="Cache">
+  <img src="src/mac/Resources/cache-dark.png" width="96" height="96" alt="Cache">
 </p>
 
 <h1 align="center">Cache</h1>
 
-<p align="center">Your Umbrel files, at home on your Mac.</p>
+<p align="center">
+  Your Umbrel files, at home on your Mac.
+</p>
 
 <p align="center">
-  <a href="https://github.com/traf/cache/releases/latest">Download</a> ·
-  <a href="#use">Use</a> ·
-  <a href="#build">Build</a> ·
-  <a href="docs/development.md">Develop</a> ·
+  <a href="https://github.com/traf/cache/releases/latest"><b>Download for Mac</b></a>
+  &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a>
+  &nbsp;·&nbsp;
   <a href="SECURITY.md">Privacy</a>
 </p>
 
-Pick Umbrel folders and they live in `~/Cache`, right in Finder. Work offline. Changes sync both ways over [Syncthing](https://syncthing.net), with no cloud in between.
+<br>
 
-> **Early release.** The Mac app is on [Releases](https://github.com/traf/cache/releases/latest). The Umbrel app isn't in the Umbrel App Store yet. [Progress →](docs/release.md)
+Pick folders on your Umbrel and they live in `~/Cache`, right in Finder. Work offline. Every change syncs both ways, straight between your devices, with no cloud in between.
 
-## Use
+> [!NOTE]
+> **Early release.** The Mac app is ready to download. The Umbrel app isn't in the Umbrel App Store yet. [Progress →](docs/release.md)
 
-1. Install Cache on Umbrel. On your Mac, open the [DMG](https://github.com/traf/cache/releases/latest) and drag Cache to Applications.
-2. Open Cache and approve your Mac on Umbrel. Check that both show the same code.
-3. Choose folders and select **Start syncing**.
+<br>
 
-| You do this on your Mac | Cache does this |
-| --- | --- |
-| Edit, add or delete files | Same change on Umbrel |
-| Add a folder to `~/Cache` | Shares it with Umbrel |
-| Rename a folder | Renames it on Umbrel |
-| Move a folder out of `~/Cache` | Moves Umbrel's copy into `Home/.cache-removed` |
+## Install
+
+1. **Umbrel:** install the Cache app.
+2. **Mac:** open the [DMG](https://github.com/traf/cache/releases/latest) and drag Cache to Applications.
+3. **Pair:** open Cache, approve your Mac on Umbrel and check both show the same code.
+4. **Sync:** choose your folders and select **Start syncing**.
+
+Requires macOS 14+ on Apple silicon or macOS 26+ on Intel, and umbrelOS 2.0+.
+
+<br>
+
+## How it works
+
+| On your Mac | On your Umbrel |
+| :--- | :--- |
+| Edit, add or delete files | The same change |
+| Add a folder to `~/Cache` | Shares it |
+| Rename a folder | Renames it |
+| Move a folder out of `~/Cache` | Sets it aside in `Home/.cache-removed` |
 | Deselect a folder | Pauses it and keeps both copies |
 
-Nothing transfers before you start, and existing folders are never merged. Cache never deletes a folder on its own.
+Nothing moves until you start syncing, and folders with files in them are never merged. Cache never deletes a folder on its own.
 
-**Keep a real backup.** Sync spreads deletions, and saved versions cover incoming changes only.
+> [!IMPORTANT]
+> **Keep a real backup.** Sync carries deletions too, and saved versions only cover incoming changes.
 
-## Build
+<br>
 
-macOS 14+ (Apple silicon) or 26+ (Intel), Xcode 26+ and Python 3:
+## Build from source
+
+Needs Xcode 26+ and Python 3.
 
 ```sh
 python3 scripts/cache run
 ```
 
-This fetches the verified engine, builds an unsigned app and opens it. The [Umbrel companion](docs/umbrel.md) needs umbrelOS 2.0+.
+This fetches the verified sync engine, builds the app and opens it. See [development](docs/development.md) for the Umbrel companion and releases.
+
+<br>
 
 ## Built on
 
-- [Umbrel](https://umbrel.com) runs the home server, login and storage.
-- [Syncthing](https://syncthing.net) moves your files, encrypted, device to device.
-- [Sparkle](https://sparkle-project.org) delivers signed Mac updates.
+| | |
+| :--- | :--- |
+| [**Umbrel**](https://umbrel.com) | Home server, login and storage |
+| [**Syncthing**](https://syncthing.net) | Encrypted, device-to-device sync |
+| [**Sparkle**](https://sparkle-project.org) | Signed Mac updates |
 
 Cache is an independent project. It isn't made, endorsed or supported by Umbrel, Syncthing or Sparkle.
 
+<br>
+
 ## Disclaimer
 
-Cache is free software provided **as is**, with no warranty of any kind. You use it at your own risk. The authors aren't responsible for lost, damaged or exposed files, or anything else that happens from using it. See the [license](LICENSE).
+Cache is free software provided **as is**, without warranty of any kind. You use it at your own risk. The authors aren't responsible for lost, damaged or exposed files, or anything else that comes from using it. See the [license](LICENSE).
 
-## Docs
-
-[Folders](docs/folders.md) · [Ignore rules](docs/ignores.md) · [Architecture](docs/architecture.md) · [Distribution](docs/distribution.md) · [Verification](docs/verification.md)
+<br>
 
 ---
 
-[MIT](LICENSE) · [Syncthing notices](src/sync/engine/NOTICE.md) · [Sparkle notices](src/mac/updates/NOTICE.md) · Third-party names and artwork belong to their owners
+<p align="center">
+  <a href="docs/folders.md">Folders</a>
+  &nbsp;·&nbsp;
+  <a href="docs/ignores.md">Ignore rules</a>
+  &nbsp;·&nbsp;
+  <a href="docs/architecture.md">Architecture</a>
+  &nbsp;·&nbsp;
+  <a href="docs/distribution.md">Distribution</a>
+  &nbsp;·&nbsp;
+  <a href="docs/verification.md">Verification</a>
+</p>
+
+<p align="center">
+  <sub>
+    <a href="LICENSE">MIT license</a>
+    &nbsp;·&nbsp;
+    <a href="src/sync/engine/NOTICE.md">Syncthing notices</a>
+    &nbsp;·&nbsp;
+    <a href="src/mac/updates/NOTICE.md">Sparkle notices</a>
+    <br>
+    Third-party names and artwork belong to their owners.
+  </sub>
+</p>

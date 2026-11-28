@@ -14,12 +14,7 @@ struct OnboardingView: View {
             }
         } content: {
             VStack(spacing: 24) {
-                HStack(spacing: 20) {
-                    BrandIcon(.umbrel)
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 14)).foregroundStyle(.secondary)
-                    BrandIcon(.cache)
-                }.accessibilityHidden(true)
+                BrandIcon(size: 96).accessibilityHidden(true)
                 VStack(spacing: 12) {
                     Text("Your Umbrel.\nOn your Mac.").cacheText(.hero)
                     Text("The folders you choose, available in Finder.\nReady to use offline.")

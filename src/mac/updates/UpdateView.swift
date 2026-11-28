@@ -10,7 +10,7 @@ struct UpdateView: View {
             PanelHeading(title: "Updates", back: back)
         } content: {
             VStack(spacing: 20) {
-                BrandIcon(.cache).accessibilityHidden(true)
+                BrandIcon().accessibilityHidden(true)
                 Text(driver.detail).cacheText(.body).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).frame(minHeight: 60)
                 ProgressView(value: driver.progress ?? 0)

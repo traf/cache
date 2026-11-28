@@ -27,7 +27,7 @@ Local evidence is not clean-device or App Store approval. CI has been prepared l
 - [ ] Test fresh installation and update through Umbrel's actual lifecycle, authenticated HTTPS and browser setup. Raw containers do not establish this.
 - [ ] On a real Umbrel, move a synced folder out of `~/Cache` and confirm it lands whole in `Home/.cache-removed` and that users can find it in Umbrel's Files app.
 - [ ] Verify storage relocation/loss, coexistence with other apps, alternate hostnames/IPs and separate-network relay fallback using disposable data.
-- [ ] Confirm redistribution rights for the bundled Umbrel artwork. Keep upstream engine and Sparkle notices; review their advisories again at release time.
+- [ ] Keep upstream engine and Sparkle notices; review their advisories again at release time.
 - [ ] Review the final source snapshot, public commit metadata and exact Mac/container artifacts. Enable private vulnerability reporting when the repository becomes public.
 
 ## Publication package

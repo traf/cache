@@ -2,23 +2,11 @@ import AppKit
 import CacheCore
 import SwiftUI
 
-/// Product artwork in a shared, optically aligned icon frame.
+/// Cache's app icon in a shared, optically aligned frame.
 struct BrandIcon: View {
-    enum Brand: String {
-        case cache = "Cache"
-        case umbrel = "Umbrel"
-    }
-
-    let brand: Brand
-    var size: CGFloat
-
-    init(_ brand: Brand, size: CGFloat = 72) {
-        self.brand = brand
-        self.size = size
-    }
+    var size: CGFloat = 72
 
     private static let cacheImage = artwork("cache-dark", extension: "png")
-    private static let umbrelImage = artwork("umbrel-dark", extension: "png")
 
     private static let menuImages: [SyncPhase: NSImage] = {
         let source = artwork("cache-mark", extension: "svg")
@@ -49,12 +37,12 @@ struct BrandIcon: View {
     }
 
     var body: some View {
-        Image(nsImage: brand == .cache ? Self.cacheImage : Self.umbrelImage)
+        Image(nsImage: Self.cacheImage)
             .renderingMode(.original).resizable().scaledToFit()
-            // Both complete app icons have the same 10% transparent margin.
+            // The app icon has a 10% transparent margin.
             .frame(width: size * 1.25, height: size * 1.25)
             .frame(width: size, height: size)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(brand.rawValue)
+        .accessibilityLabel("Cache")
     }
 }
