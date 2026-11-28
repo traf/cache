@@ -253,6 +253,8 @@ def run():
 
             options = a.api("config/options")
             options["maxSendKbps"] = 1024
+            # Syncthing skips rate limits on LAN peers by default; loopback counts as LAN.
+            options["limitBandwidthInLan"] = True
             a.api("config/options", "PUT", options)
             data = secrets.token_bytes(12 * 1024 * 1024)
             (a.files / "interrupted.bin").write_bytes(data)
