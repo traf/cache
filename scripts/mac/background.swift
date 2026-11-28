@@ -1,14 +1,17 @@
 // Draws the disk image window: a black field, an arrow from Cache to Applications
 // and light names under both icons. Finder always draws its own names in dark
 // text on custom backgrounds; those vanish into the black, so these names sit
-// just below them. Sizes and positions must match dmg.py.
+// just below them. Positions must match dmg.py.
+//
+// Finder draws the picture at its own size from the top left and never stretches
+// it, so the canvas is far larger than the window: a bigger window, or one that
+// opens as a tab, stays black edge to edge.
 //
 // Usage: swift background.swift <output-folder>
-//   writes background.png (560×344) and background@2x.png
+//   writes background.png (2560×1600) and background@2x.png
 import AppKit
 
-// A little extra height covers Finder's title bar when it's shorter than expected.
-let width: CGFloat = 560, height: CGFloat = 320 + 24
+let width: CGFloat = 2560, height: CGFloat = 1600
 let appX: CGFloat = 150, applicationsX: CGFloat = 410, iconY: CGFloat = 139
 let field = NSColor.black
 let iconSize: CGFloat = 128
