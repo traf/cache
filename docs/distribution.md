@@ -22,7 +22,17 @@ The universal package requires **macOS 14+ on Apple silicon** or **macOS 26+ on 
 
 Public builds use `io.github.traf.cache`; development builds use `local.cache.mac`. Both retain the same private session directory. A kernel-held lock prevents simultaneous access. Public builds read only the old Umbrel hostname preference. For the first development-to-public transition, quit the development copy and turn off its login item before installing; opt into login again in the public app. Ordinary public updates keep the identifier unchanged.
 
-## Prepare
+## Release
+
+```sh
+cache release
+```
+
+One command builds, signs, notarizes and publishes the Mac app to GitHub Releases. It stops unless the checkout is clean, pushed to `main` and its checks passed, and unless the build number beats the published one. The `v<version>` tag always points at the released commit. Pass `--identity` and `--profile` once; they're remembered in ignored `.build/mac-release.json`.
+
+To ship a fix: commit, raise `CFBundleVersion` (or run `cache version` for a new version), push, wait for checks, then `cache release`.
+
+## Prepare by hand
 
 ```sh
 cache package
@@ -39,6 +49,8 @@ Use `python3 scripts/cache` when the shortcut is not installed. Commands publish
 | `scripts/mac/notarize.py` | Exact candidate checks, Apple submissions, app/DMG stapling and Gatekeeper checks |
 | `scripts/mac/appcast.py` | Signed archive, separate architecture feeds and final checksums |
 | `scripts/mac/tools.py` | Checksum-pinned upstream Sparkle tools |
+| `scripts/mac/publish.py` | `cache release`: guards, the three steps above and GitHub publishing |
+| `scripts/mac/dmg.py` | The dark drag-to-Applications window |
 
 Builds use separate `.build/mac-universal` and `.build/engine-universal` output. Staging copies bytes without local filesystem metadata. `package.json` binds the exact app and image hashes. Notarization requires **Accepted** for both app and DMG; receipts remain private. A failed run never produces a completed release record. Retain its receipts for inspection, then use a fresh output directory to retry.
 

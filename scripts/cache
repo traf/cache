@@ -46,6 +46,9 @@ def main():
     appcast.add_argument("--account", default="cache-updates")
     version = commands.add_parser("version", help="Check or advance the shared release version")
     version.add_argument("target", nargs="?", help="patch, minor, major or an explicit newer version")
+    release = commands.add_parser("release", help="Build, notarize and publish the Mac app to GitHub Releases")
+    release.add_argument("--identity", help="Developer ID Application certificate fingerprint (remembered)")
+    release.add_argument("--profile", help="Saved notarytool keychain profile (remembered)")
     update = commands.add_parser("update", help="Install the latest prepared companion update on Umbrel")
     update.add_argument("--host", help="SSH destination (defaults to your saved Umbrel)")
     args = parser.parse_args()
@@ -54,6 +57,9 @@ def main():
         if args.command == "version":
             from version import main as version_main
             return version_main([args.target] if args.target else [])
+        if args.command == "release":
+            options = (["--identity", args.identity] if args.identity else []) + (["--profile", args.profile] if args.profile else [])
+            return subprocess.run([sys.executable, ROOT / "scripts/mac/publish.py", *options], cwd=ROOT).returncode
         if args.command == "update":
             from remote import update_umbrel
             return update_umbrel(args.host)

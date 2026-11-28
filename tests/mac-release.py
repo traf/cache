@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/mac"))
 import appcast
 import notarize
 import package
+import publish
 
 
 class ReleaseTests(unittest.TestCase):
@@ -98,6 +99,23 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         with self.assertRaises(FileExistsError): notarize.receipt(path, {"id": "other"})
         self.assertEqual(json.loads(path.read_text()), {"id": "fixture"})
+
+
+class PublishGuardTests(unittest.TestCase):
+    def test_release_must_be_the_pushed_commit_with_passing_checks(self):
+        publish.require_published_commit("", "abc", "abc", "success")
+        for status, local, remote, checks in [(" M README.md", "abc", "abc", "success"), ("", "abc", "def", "success"),
+                                              ("", "abc", "abc", "failure"), ("", "abc", "abc", ""),
+                                              ("", "abc", "abc", "in_progress")]:
+            with self.assertRaises(ValueError):
+                publish.require_published_commit(status, local, remote, checks)
+
+    def test_reissued_builds_must_be_newer_so_installed_copies_update(self):
+        publish.require_newer_build(None, "1")
+        publish.require_newer_build("5", "6")
+        for published in ("6", "7"):
+            with self.assertRaises(ValueError):
+                publish.require_newer_build(published, "6")
 
 
 if __name__ == "__main__": unittest.main()
