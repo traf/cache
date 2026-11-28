@@ -50,7 +50,7 @@ def prepare(candidate, output, account):
     artifact = candidate / record["artifact"]
     app = candidate / "staging/Cache.app"
     if (record.get("notarized") is not True or record.get("signing") != "developer-id"
-            or not re.fullmatch(r"\d+\.\d+\.\d+", record["version"])
+            or not re.fullmatch(r"\d+\.\d+(\.\d+)?", record["version"])
             or Path(record["artifact"]).name != record["artifact"] or artifact.is_symlink()
             or digest(artifact.read_bytes()) != record["sha256"] or bundle_digest(app) != record["bundleSHA256"]):
         raise ValueError("Choose an unchanged, notarized package.")

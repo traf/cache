@@ -55,7 +55,7 @@ def preflight(record):
     baseline = record.get("update")
     if not baseline or baseline["fromVersion"] == baseline["toVersion"]:
         fail("Missing reviewed update baseline.")
-    if any(not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", baseline[key])
+    if any(not re.fullmatch(r"[0-9]+\.[0-9]+(\.[0-9]+)?", baseline[key])
            for key in ("fromVersion", "toVersion")):
         fail("Invalid update version.")
     if set(baseline["packageFiles"]) != {"umbrel-app.yml", "docker-compose.yml"}:

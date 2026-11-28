@@ -10,9 +10,11 @@ INPUTS = ("VERSION", "src/mac/Info.plist", "src/umbrel/cache/umbrel-app.yml")
 
 
 def number(value):
-    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
-        raise ValueError("Use MAJOR.MINOR.PATCH with no leading zeroes.")
-    return tuple(map(int, value.split(".")))
+    """Releases are MAJOR.MINOR (1.2); older ones had a patch part (1.1.1)."""
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?", value):
+        raise ValueError("Use MAJOR.MINOR, like 1.2, with no leading zeroes.")
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
 
 
 def inputs(root):
@@ -45,9 +47,8 @@ def check(root=ROOT):
 def advance(target, root=ROOT):
     original = inputs(root)
     current, build = checked(original)
-    major, minor, patch = number(current)
-    target = {"patch": f"{major}.{minor}.{patch + 1}", "minor": f"{major}.{minor + 1}.0",
-              "major": f"{major + 1}.0.0"}.get(target, target)
+    major, minor, _ = number(current)
+    target = {"minor": f"{major}.{minor + 1}", "major": f"{major + 1}.0"}.get(target, target)
     if number(target) <= number(current):
         raise ValueError(f"The next release must be newer than {current}.")
     updated = dict(original)
@@ -79,7 +80,7 @@ def advance(target, root=ROOT):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", nargs="?", help="patch, minor, major or an explicit newer version")
+    parser.add_argument("target", nargs="?", help="minor (1.1 to 1.2), major (1.2 to 2.0) or an explicit newer version")
     args = parser.parse_args(argv)
     try:
         value, build = advance(args.target) if args.target else check()

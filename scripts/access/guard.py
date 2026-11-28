@@ -43,12 +43,12 @@ def validate(record, bundle):
     if not set(record['files']).issubset(FILES - {'bundle.json'}):
         raise ValueError('Unexpected bundle paths')
     version = record['update']['toVersion']
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+    if not re.fullmatch(r'[0-9]+\.[0-9]+(\.[0-9]+)?', version):
         raise ValueError('Invalid version')
     for name in ('umbrel-app.yml', 'docker-compose.yml'):
         expected = (ROOT / name).read_text()
         if name == 'umbrel-app.yml':
-            expected, count = re.subn(r'^version: "[0-9]+\.[0-9]+\.[0-9]+"$',
+            expected, count = re.subn(r'^version: "[0-9]+\.[0-9]+(\.[0-9]+)?"$',
                                       f'version: "{version}"', expected, flags=re.M)
             if count != 1:
                 raise ValueError('Invalid approved manifest')
@@ -108,7 +108,7 @@ def updater():
 def status(update):
     delivery = update.delivery
     manifest = delivery.UMBREL / 'app-data/cache/umbrel-app.yml'
-    version = re.search(r'^version: "([0-9]+\.[0-9]+\.[0-9]+)"$', manifest.read_text(), re.M)
+    version = re.search(r'^version: "([0-9]+\.[0-9]+(?:\.[0-9]+)?)"$', manifest.read_text(), re.M)
     if not version:
         raise ValueError('Installed version unavailable')
     ids = delivery.run('docker', 'ps', '--filter', 'label=com.docker.compose.project=cache',

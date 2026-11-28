@@ -34,16 +34,18 @@ class VersionTests(unittest.TestCase):
 
     def test_numeric_version_order_and_format(self):
         self.assertGreater(version.number("0.1.11"), version.number("0.1.2"))
-        for invalid in ("0.01.2", "0.1", "v0.1.2", "0.1.2" + ".3", "-1.0.0", "0.1.2\n"):
+        self.assertGreater(version.number("1.2"), version.number("1.1.1"), "two-part releases follow older three-part ones")
+        self.assertEqual(version.number("1.2"), version.number("1.2.0"))
+        for invalid in ("0.01.2", "1", "v0.1.2", "0.1.2" + ".3", "-1.0", "1.02", "0.1.2\n"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 version.number(invalid)
 
     def test_advances_all_metadata_preserving_other_fields(self):
-        self.assertEqual(version.advance("patch", self.root), ("0.1.10", 8))
-        self.assertEqual(version.check(self.root), ("0.1.10", 8))
-        self.assertEqual(version.advance("0.1.11", self.root), ("0.1.11", 9))
-        self.assertEqual(version.advance("minor", self.root), ("0.2.0", 10))
-        self.assertEqual(version.advance("major", self.root), ("1.0.0", 11))
+        self.assertEqual(version.advance("minor", self.root), ("0.2", 8), "releases are MAJOR.MINOR")
+        self.assertEqual(version.check(self.root), ("0.2", 8))
+        self.assertEqual(version.advance("0.3", self.root), ("0.3", 9))
+        self.assertEqual(version.advance("major", self.root), ("1.0", 10))
+        self.assertEqual(version.advance("minor", self.root), ("1.1", 11))
         self.assertEqual(plistlib.loads(self.plist.read_bytes())["CFBundleIdentifier"], "example.cache.fixture")
         self.assertIn("port: 3453", (self.root / "src/umbrel/cache/umbrel-app.yml").read_text())
 
@@ -58,7 +60,7 @@ class VersionTests(unittest.TestCase):
         (self.root / "VERSION").write_text("0.1.10\n")
         original = version.inputs(self.root)
         with self.assertRaises(ValueError):
-            version.advance("patch", self.root)
+            version.advance("minor", self.root)
         self.assertEqual(version.inputs(self.root), original)
         scripts = self.root / "scripts"
         scripts.mkdir()
@@ -83,7 +85,7 @@ class VersionTests(unittest.TestCase):
                 raise OSError("Interrupted write fixture")
             return write(path, data)
         with patch.object(Path, "write_bytes", fail_once), self.assertRaises(OSError):
-            version.advance("patch", self.root)
+            version.advance("minor", self.root)
         self.assertEqual(version.inputs(self.root), original)
 
     def test_bundle_preparation_rejects_wrong_image_and_update_versions(self):
@@ -113,7 +115,7 @@ class VersionTests(unittest.TestCase):
         before = target.read_bytes()
         self.plist.symlink_to(target)
         with self.assertRaises(ValueError):
-            version.advance("patch", self.root)
+            version.advance("minor", self.root)
         self.assertEqual(target.read_bytes(), before)
 
     def test_check_is_read_only(self):

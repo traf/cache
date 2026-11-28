@@ -25,17 +25,16 @@ The [Umbrel guide](umbrel.md) owns the container and package contract. Keep buil
 
 ## Versions
 
-`VERSION` owns the shared release number. `cache version` checks it against the Mac plist and Umbrel manifest; `cache version patch`, `minor` or `major` advances all three. An explicit newer version also works. Use `python3 scripts/cache` if the shortcut is not installed.
+`VERSION` owns the shared release number. `cache version` checks it against the Mac plist and Umbrel manifest; `cache version minor` or `major` advances all three and the Mac build number. An explicit newer version also works. Use `python3 scripts/cache` if the shortcut is not installed.
 
-Follow [Semantic Versioning](https://semver.org/):
+Releases are `MAJOR.MINOR`, like most Mac apps:
 
-| Change | Example |
+| Release | Example |
 | --- | --- |
-| Compatible fix | `1.0.0` → `1.0.1` |
-| New compatible features | `1.0.1` → `1.1.0` |
-| Breaking changes | `1.1.0` → `2.0.0` |
+| Any release | `1.1` → `1.2` (`cache version minor`) |
+| A big change | `1.9` → `2.0` (`cache version major`) |
 
-Components are integers: `1.0.10` follows `1.0.9`. Advance once per release, not per edit or local build. Never downgrade or replace a distributed release with different contents. Reissued Mac artifacts need a higher `CFBundleVersion`; this separate build counter also advances with each release.
+Components are integers: `1.10` follows `1.9`. Older three-part releases (`1.1.1`) still compare correctly; `1.2` follows them. Advance once per release, not per edit or local build. Never downgrade or replace a distributed release with different contents. The hidden Mac build number (`CFBundleVersion`) advances with every release and is what updates compare.
 
 Builds reject mismatched metadata. Companion bundle preparation also checks the image tag and update target against `VERSION`. Changing a number never builds, deploys or publishes anything. File-preserving migrations remain required even before `1.0.0`.
 

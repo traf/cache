@@ -41,7 +41,7 @@ def verify_bundle():
     for key in ("imageID", "configID"):
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", record["image"][key]):
             fail("Invalid image ID.")
-    if not re.fullmatch(r"cache-companion:[0-9]+\.[0-9]+\.[0-9]+-dev-amd64", record["image"]["tag"]):
+    if not re.fullmatch(r"cache-companion:[0-9]+\.[0-9]+(\.[0-9]+)?-dev-amd64", record["image"]["tag"]):
         fail("Unexpected image tag.")
     if not re.fullmatch(r"registry:3@sha256:[0-9a-f]{64}", record["registry"]):
         fail("Registry image must be digest-pinned.")

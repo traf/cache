@@ -51,7 +51,7 @@ def guarded_update(ssh, bundle, record):
         sys.stderr.write(result.stderr)
         # The helper only installs packages identical to the approved one. It refuses a
         # changed package before touching anything, so the password path can take over.
-        if 'administrator approval required' in result.stderr:
+        if 'administrator approval required' in result.stderr or 'Invalid version' in result.stderr:
             return None
         raise subprocess.CalledProcessError(result.returncode, 'guard --update')
     print('Updated. Refresh Cache on Umbrel.')
@@ -59,9 +59,10 @@ def guarded_update(ssh, bundle, record):
 
 
 def version(value):
-    if not re.fullmatch(r"\d+\.\d+\.\d+", value):
+    if not re.fullmatch(r"\d+\.\d+(\.\d+)?", value):
         raise ValueError("Invalid update version")
-    return tuple(map(int, value.split(".")))
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (3 - len(parts))
 
 
 def latest_bundle():
