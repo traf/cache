@@ -28,4 +28,4 @@ A compromised Mac, Umbrel account or host OS is outside the transport boundary. 
 
 ## Reporting
 
-Do not put credentials, identities, filenames or private file contents in public issues. Private vulnerability reporting must be enabled on the GitHub repository before release; until then, no public reporting channel is advertised. See the [release gates](docs/release.md).
+Report vulnerabilities privately through [GitHub](https://github.com/traf/cache/security/advisories/new), not in public issues. Don't include credentials, device identities, filenames or private file contents.
