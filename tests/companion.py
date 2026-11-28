@@ -449,7 +449,9 @@ class HomeCatalogTests(unittest.TestCase):
         sources = self.engine.mounted()
         sources['collision'] = {'path': self.source / 'photos', 'mount': (0, self.source / 'photos')}
         self.engine.mounted = Mock(return_value=sources)
-        with self.assertRaises(ValueError): self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        # Both names are writable, so only the case-insensitive clash can refuse them.
+        with patch('engine.os.access', return_value=True):
+            with self.assertRaises(ValueError): self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
         self.assertIsNone(self.written)
 
     def test_replaced_home_subfolder_stops_sharing(self):
