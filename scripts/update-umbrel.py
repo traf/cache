@@ -121,19 +121,21 @@ def verify_transport():
         response.read()
     finally:
         gateway.close()
-    for path, protocol, expected in [("/", "http", 302), ("/api/status", "http", 426),
-                                     ("/api/status", "https", 200)]:
+    # Umbrel serves apps over plain HTTP by default and HTTPS on request; both work.
+    # A request without the gateway's scheme header is refused.
+    for path, protocol, expected in [("/", "http", 200), ("/api/status", "http", 200),
+                                     ("/api/status", "https", 200), ("/api/status", None, 400)]:
         connection = http.client.HTTPConnection(addresses[0], 8090, timeout=5)
+        headers = {"Host": "umbrel.local:3453", "X-Forwarded-Host": "umbrel.local:3453"}
+        if protocol:
+            headers["X-Forwarded-Proto"] = protocol
         try:
-            connection.request("GET", path, headers={"Host": "umbrel.local:3453",
-                               "X-Forwarded-Host": "umbrel.local:3453", "X-Forwarded-Proto": protocol})
+            connection.request("GET", path, headers=headers)
             response = connection.getresponse()
             if response.status != expected:
-                fail(f"HTTPS boundary check failed: {path} ({response.status}).")
-            if protocol == "http" and response.getheader("WWW-Authenticate"):
-                fail("The HTTP response must not request credentials.")
-            if expected == 302 and response.getheader("Location") != "https://umbrel.local:3453/":
-                fail("Unexpected HTTPS redirect.")
+                fail(f"Gateway check failed: {path} over {protocol or 'no scheme'} ({response.status}).")
+            if response.getheader("WWW-Authenticate"):
+                fail("Cache must not ask for its own credentials; Umbrel owns login.")
             response.read()
         finally:
             connection.close()
@@ -169,7 +171,7 @@ def update(record, backup, current_image):
             run("umbreld", "client", "apps.update.mutate", "--appId", "cache", timeout=600)
             delivery.wait_companion(loaded_image)
             verify_transport()
-            print("Cache updated. HTTPS redirects and HTTP rejection verified; Umbrel gateway owns authentication.", flush=True)
+            print("Cache updated. Plain HTTP and HTTPS through Umbrel verified; Umbrel owns login.", flush=True)
         finally:
             if staged.exists():
                 shutil.rmtree(staged)
