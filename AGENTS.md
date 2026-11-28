@@ -47,4 +47,5 @@ A native Mac menu-bar app and Umbrel companion that keep Umbrel folders in `~/Ca
 - Developer installs use the existing scoped updater. Never widen sudo or add a daemon. See [private updates](docs/development.md#private-updates).
 - Stay in this repository and keep unrelated work intact.
 - Bump versions once per release with `cache version`, keeping Mac and Umbrel aligned. See [development](docs/development.md#versions).
+- Publish the Mac app only with `cache release`; it refuses unpushed, failing or stale builds. See [distribution](docs/distribution.md#release).
 - Commit, push, release or change visibility only when asked. See [release](docs/release.md).

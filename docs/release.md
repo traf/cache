@@ -2,7 +2,9 @@
 
 **1.0.0 · Mac app published on GitHub Releases.** The Umbrel app isn't submitted to the Umbrel App Store yet.
 
-1.0.0 adds folder removal that sets Umbrel copies aside, one-click Mac updates, matching pairing codes, standard Mac installation, safe connection revocation and reboot-stable folder identity. The Mac build is **5**. Versions advance once per release.
+1.0.0 adds folder removal that sets Umbrel copies aside, one-click Mac updates, matching pairing codes, standard Mac installation, safe connection revocation and reboot-stable folder identity. The Mac build is **6**. Versions advance once per release.
+
+**Ship the Mac app** with `cache release` once `main` is pushed and its checks pass. It builds, notarizes and publishes in one step and keeps the tag on the released commit. See [distribution](distribution.md#release). **Update a developer Umbrel** with `cache update`. See [development](development.md#private-updates).
 
 ## Prepared
 
