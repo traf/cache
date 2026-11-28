@@ -62,9 +62,11 @@ def request(path,body=None,csrf=None):
 assert request('/api/status')['pairedDevice'] is None
 try:
  http.open(base+'/api/status')
- raise AssertionError('insecure setup accepted')
+ raise AssertionError('setup accepted without the Umbrel gateway headers')
 except urllib.error.HTTPError as error:
- assert error.code==426 and not error.headers.get('WWW-Authenticate')
+ assert error.code==400 and not error.headers.get('WWW-Authenticate')
+plain=dict(headers,**{'X-Forwarded-Proto':'http'})
+assert json.loads(http.open(urllib.request.Request(base+'/api/status',headers=plain)).read())['pairedDevice'] is None
 state=request('/api/status')
 import subprocess,xml.etree.ElementTree as ET,tempfile
 with tempfile.TemporaryDirectory() as peer:
@@ -84,7 +86,7 @@ Path('/umbrel-home/Fixture/keep.txt').write_text('source survives')
 listeners=[line.split()[1] for line in Path('/proc/net/tcp').read_text().splitlines()[1:] if line.split()[3]=='0A']
 assert '0100007F:20C2' in listeners and '00000000:20C2' not in listeners
 ''')
-            print('PASS', platform, 'non-root read-only container, HTTPS gate, gateway-only access, explicit setup and loopback admin', flush=True)
+            print('PASS', platform, 'non-root read-only container, HTTP and HTTPS through the gateway only, explicit setup and loopback admin', flush=True)
             # Model another app creating a root-owned Home directory. It must
             # never enter the saved catalog or stop already configured folders.
             docker('run', '--rm', '--network', 'none', '--platform', platform, '--user', '0:0',
