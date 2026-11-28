@@ -47,6 +47,8 @@ def findings(name, data):
         domain = match[1].decode().lower()
         if domain.endswith((".example", ".test", ".invalid", ".localhost", ".noreply.github.com")) or domain in {"example.com", "umbrel.local"}:
             continue
+        if re.fullmatch(r"[23]x\.(png|jpg|tiff)", domain):
+            continue  # Retina image names such as background@2x.png, not an address.
         result.append(f"{name}: email address needs review")
     for match in IPV4.finditer(data if b"\0" not in data else b""):
         try:
