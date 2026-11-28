@@ -15,6 +15,17 @@ from engine import Engine, DEVICE_ID, valid_name
 import recovery
 
 WEB = Path(__file__).parent / "web"
+# The only files the browser can load; every other path is a 404.
+PAGES = {
+    "/": ("index.html", "text/html"),
+    "/recover": ("index.html", "text/html"),
+    "/connection": ("index.html", "text/html"),
+    "/style.css": ("style.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/recovery.js": ("recovery.js", "text/javascript"),
+    "/connection.js": ("connection.js", "text/javascript"),
+    "/icon.png": ("icon.png", "image/png"),
+}
 
 
 class CompanionServer(ThreadingHTTPServer):
@@ -74,11 +85,10 @@ class Handler(BaseHTTPRequestHandler):
                     value["macDownloadURL"] = download.geturl()
                 self.reply(200, json.dumps(value).encode(), "application/json")
                 return
-            routes = {"/": ("index.html", "text/html"), "/recover": ("index.html", "text/html"), "/connection": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"), "/app.js": ("app.js", "text/javascript"), "/recovery.js": ("recovery.js", "text/javascript"), "/connection.js": ("connection.js", "text/javascript"), "/icon.png": ("icon.png", "image/png")}
-            if self.path not in routes:
+            if self.path not in PAGES:
                 self.reply(404, b"Not found", "text/plain")
                 return
-            name, kind = routes[self.path]
+            name, kind = PAGES[self.path]
             self.reply(200, (WEB / name).read_bytes(), kind)
         except ValueError as error:
             self.reply(409, json.dumps({"error": str(error)}).encode(), "application/json")

@@ -31,12 +31,11 @@ Follow [Semantic Versioning](https://semver.org/):
 
 | Change | Example |
 | --- | --- |
-| Compatible fix | `0.1.11` → `0.1.12` |
-| New features; breaking changes during initial development | `0.1.11` → `0.2.0` |
-| First stable compatibility contract | `0.x.y` → `1.0.0` |
-| Breaking changes after stability | `1.x.y` → `2.0.0` |
+| Compatible fix | `1.0.0` → `1.0.1` |
+| New compatible features | `1.0.1` → `1.1.0` |
+| Breaking changes | `1.1.0` → `2.0.0` |
 
-Components are integers: `0.1.10` follows `0.1.9`. Advance once per release, not per edit or local build. Never downgrade or replace a distributed release with different contents. Reissued Mac artifacts need a higher `CFBundleVersion`; this separate build counter also advances with each release.
+Components are integers: `1.0.10` follows `1.0.9`. Advance once per release, not per edit or local build. Never downgrade or replace a distributed release with different contents. Reissued Mac artifacts need a higher `CFBundleVersion`; this separate build counter also advances with each release.
 
 Builds reject mismatched metadata. Companion bundle preparation also checks the image tag and update target against `VERSION`. Changing a number never builds, deploys or publishes anything. File-preserving migrations remain required even before `1.0.0`.
 

@@ -13,7 +13,7 @@ folderAccess:
         readOnly: false
 category: files
 name: Cache
-version: "0.2.0"
+version: "1.0.0"
 tagline: Your Umbrel files, at home on your Mac
 description: >-
   Requires Cache for macOS. Approve your Mac through your Umbrel login,

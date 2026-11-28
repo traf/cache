@@ -1,8 +1,8 @@
 # Release
 
-**0.2.0 candidate · preparation only.** Nothing is publicly released or submitted to the Umbrel App Store.
+**1.0.0 · Mac app published on GitHub Releases.** The Umbrel app isn't submitted to the Umbrel App Store yet.
 
-This release adds standard Mac installation, signed update checks, safe connection revocation and reboot-stable folder identity. Versions advance once per release; the Mac build is **4**.
+1.0.0 adds folder removal that sets Umbrel copies aside, one-click Mac updates, matching pairing codes, standard Mac installation, safe connection revocation and reboot-stable folder identity. The Mac build is **5**. Versions advance once per release.
 
 ## Prepared
 
@@ -32,9 +32,9 @@ Local evidence is not clean-device or App Store approval. CI has been prepared l
 
 ## Publication package
 
-Prepare these together after the checks above pass:
+Before the Umbrel App Store submission:
 
-- Public `traf/cache` source, Mac DMG, both signed appcasts and checksums.
+- Public `traf/cache` source. The Mac DMG, both signed appcasts and checksums are on the 1.0.0 release.
 - Public `linux/amd64` and `linux/arm64` images, with a reviewed manifest-list digest pinned in Compose.
 - Real website, repository, support, Mac download and store submission URLs.
 - Synthetic gallery and logo attached through Umbrel's store review process.

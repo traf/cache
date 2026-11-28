@@ -473,7 +473,10 @@ class Engine:
             paths = {str(self.folder_path(metadata))}
             if pending and pending["request"]["id"] == metadata["id"]:
                 paths.add(str(self.source_root / metadata["name"]))
-            if value.get("path") not in paths or value.findtext("markerName") != metadata.get("marker", ".cache-source-" + metadata["id"]) or value.get("type") != "sendreceive" or {device.attrib["id"] for device in value.findall("device")} != expected_devices:
+            marker = metadata.get("marker", ".cache-source-" + metadata["id"])
+            peers = {device.attrib["id"] for device in value.findall("device")}
+            if (value.get("path") not in paths or value.findtext("markerName") != marker
+                    or value.get("type") != "sendreceive" or peers != expected_devices):
                 raise ValueError("Unexpected folder path or peer.")
 
     def _save(self):
