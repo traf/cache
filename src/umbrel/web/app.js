@@ -5,7 +5,7 @@ const parameters = new URLSearchParams(location.hash.slice(1));
 const secret = parameters.get('secret') || '';
 const deviceID = parameters.get('deviceID') || '';
 const name = (parameters.get('name') || 'My Mac').slice(0, 60);
-const supported = parameters.get('handoff') === '2';
+const supported = parameters.get('handoff') === '3';
 const managingFolders = parameters.get('mode') === 'folders';
 const pending = /^[a-f0-9]{64}$/.test(secret) && /^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$/.test(deviceID);
 // The handoff secret never goes to the server, referrer, or persistent storage.
@@ -23,16 +23,13 @@ function buttons() { element('pair-button').disabled = busy || issued || !suppor
 async function handoff(offer) {
   if (issued) return;
   if (Date.now() >= expires) throw new Error('This request expired. Reopen Umbrel from Cache on your Mac.');
-  const bytes = new TextEncoder();
-  const digest = async value => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.encode(value)));
-  const requestID = Array.from(await digest(secret), b => b.toString(16).padStart(2, '0')).join('');
-  const key = await crypto.subtle.importKey('raw', await digest(secret + ':cache-handoff-v2'), 'AES-GCM', false, ['encrypt']);
-  const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv: nonce}, key, bytes.encode(JSON.stringify(offer))));
-  const packet = new Uint8Array(nonce.length + encrypted.length); packet.set(nonce); packet.set(encrypted, nonce.length);
+  // Return the Mac's one-time secret with the offer. Only this page received the
+  // secret, so the Mac can tell this approval from a forged link. It works over
+  // Umbrel's plain HTTP, where browsers withhold their crypto APIs.
+  const json = new TextEncoder().encode(JSON.stringify(offer));
   const url = new URL('cache://pair');
-  url.searchParams.set('request', requestID);
-  url.searchParams.set('packet', btoa(String.fromCharCode(...packet)));
+  url.searchParams.set('secret', secret);
+  url.searchParams.set('offer', btoa(String.fromCharCode(...json)));
   element('return').href = url.href;
   element('page-title').textContent = managingFolders ? 'Folders ready' : 'Mac approved';
   element('handoff-panel').hidden = false;

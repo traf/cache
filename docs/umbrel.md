@@ -6,7 +6,7 @@ The package in `src/umbrel/cache` targets **umbrelOS 2.0+**. It is a draft, not 
 
 | File | Purpose |
 | --- | --- |
-| `umbrel-app.yml` | Store metadata, HTTPS and Home access |
+| `umbrel-app.yml` | Store metadata and Home access |
 | `docker-compose.yml` | Authenticated routing, storage and pinned image |
 | `data/.gitkeep` | Empty persistent-data directory |
 
@@ -14,8 +14,8 @@ The image placeholder prevents installation until a reviewed public multi-archit
 
 ## Runtime
 
-- Browser: Umbrel-authenticated HTTPS on port **3453**, forwarded to internal **8090**. No auth bypass or public API whitelist.
-- Proxy: only the address supplied through `GATEWAY_IP` may assert forwarded host/protocol headers. Insecure API calls are rejected.
+- Browser: Umbrel-authenticated page on port **3453**, forwarded to internal **8090**. Plain HTTP by default, like every Umbrel app; HTTPS also works. No `requiresHttps`, auth bypass or public API whitelist.
+- Proxy: only the address supplied through `GATEWAY_IP` may assert forwarded host/protocol headers. Changes require an `Origin` that matches the scheme and host the gateway reports.
 - State: `${APP_DATA_DIR}/data` mounts at `/data`; identity, index, settings and catalog survive container replacement.
 - Files: the named Home grant mounts at `/umbrel-home`. It intentionally permits two-way changes within Home; it does not mount the host root or other apps' data.
 - Sync: TCP/UDP **22001**; local discovery UDP **21027**. These need a store-wide conflict check. Engine administration stays on container loopback **8386**.

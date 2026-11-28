@@ -59,10 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/healthz" and ipaddress.ip_address(self.client_address[0]).is_loopback:
             self.reply(200, b'{"ready":true}', "application/json")
             return
-        if not self.require_https():
-            return
-        if ipaddress.ip_address(self.client_address[0]) != self.server.trusted_proxy:
-            self.reply(403, b"Open Cache through Umbrel.", "text/plain")
+        if not self.require_gateway():
             return
         try:
             route = urllib.parse.urlsplit(self.path)
@@ -96,17 +93,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503, b'{"error":"Cache could not read its current state. Files remain in place. Restart the companion to retry."}', "application/json")
 
     def do_POST(self):
-        if not self.require_https():
-            return
-        if ipaddress.ip_address(self.client_address[0]) != self.server.trusted_proxy:
-            self.reply(403, b"Open Cache through Umbrel.", "text/plain")
+        if not self.require_gateway():
             return
         if self.path not in {"/api/connect", "/api/revoke", "/api/recovery/restore"}:
             self.reply(404, b"Not found", "text/plain")
             return
         if (not hmac.compare_digest(self.headers.get("X-Cache-CSRF", ""), self.server.csrf)
                 or self.headers.get("Content-Type", "").split(";")[0] != "application/json"
-                or self.headers.get_all("Origin") != ["https://" + self.public_host()]
+                or self.headers.get_all("Origin") != [self.public_origin()]
                 or self.headers.get("Sec-Fetch-Site", "same-origin") == "cross-site"):
             self.reply(403, b'{"error":"Reload Cache and try again."}', "application/json")
             return
@@ -165,19 +159,30 @@ class Handler(BaseHTTPRequestHandler):
             return ""
         return host
 
-    def require_https(self):
-        trusted = ipaddress.ip_address(self.client_address[0]) == self.server.trusted_proxy
-        host = self.public_host() if trusted else ""
+    def public_origin(self):
+        """The browser's origin as Umbrel's gateway reports it, or "" when it's ambiguous.
+
+        Umbrel serves apps over HTTP by default and HTTPS when asked, so either
+        scheme is fine, but only from the trusted gateway and only one of each header.
+        """
+        if ipaddress.ip_address(self.client_address[0]) != self.server.trusted_proxy:
+            return ""
+        host = self.public_host()
         protocols = self.headers.get_all("X-Forwarded-Proto")
-        if host and protocols == ["https"]:
+        if not host or protocols not in (["http"], ["https"]):
+            return ""
+        return f"{protocols[0]}://{host}"
+
+    def require_gateway(self):
+        if self.public_origin():
             return True
-        if host and protocols == ["http"] and self.command == "GET" and self.path in {"/", "/recover", "/connection"}:
-            self.reply(302, b"Opening Cache over HTTPS.", "text/plain", location="https://" + host + self.path)
+        if ipaddress.ip_address(self.client_address[0]) != self.server.trusted_proxy:
+            self.reply(403, b"Open Cache through Umbrel.", "text/plain")
         else:
-            self.reply(426, b'{"error":"Open Cache over HTTPS from your Umbrel."}', "application/json")
+            self.reply(400, b'{"error":"Open Cache from your Umbrel."}', "application/json")
         return False
 
-    def reply(self, code, content, kind, location=None):
+    def reply(self, code, content, kind):
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
@@ -185,8 +190,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-        if location:
-            self.send_header("Location", location)
         self.end_headers()
         self.wfile.write(content)
 

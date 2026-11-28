@@ -24,7 +24,7 @@ Local evidence is not clean-device or App Store approval. CI has been prepared l
 
 - [ ] Verify quarantined install, offline launch after eject, `cache://` callbacks, login and real Sparkle replacement on clean Macs. Include Apple silicon macOS 14 and Intel macOS 26.
 - [ ] Complete native accessibility, small-screen, sleep/wake and duplicate-copy checks; verify the development-to-public login transition.
-- [ ] Test fresh installation and update through Umbrel's actual lifecycle, authenticated HTTPS and browser setup. Raw containers do not establish this.
+- [ ] Test fresh installation and update through Umbrel's actual lifecycle, Umbrel login and browser setup over plain HTTP. Raw containers do not establish this.
 - [ ] On a real Umbrel, move a synced folder out of `~/Cache` and confirm it lands whole in `Home/.cache-removed` and that users can find it in Umbrel's Files app.
 - [ ] Verify storage relocation/loss, coexistence with other apps, alternate hostnames/IPs and separate-network relay fallback using disposable data.
 - [ ] Keep upstream engine and Sparkle notices; review their advisories again at release time.

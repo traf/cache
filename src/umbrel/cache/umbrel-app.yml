@@ -38,7 +38,6 @@ support: ""
 port: 3453
 gallery: []
 path: ""
-requiresHttps: true
 
 defaultUsername: ""
 defaultPassword: ""

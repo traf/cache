@@ -1,6 +1,5 @@
 // Exercise the shipped browser flow with disposable identities and no browser/server.
 const assert = require('node:assert/strict');
-const {webcrypto} = require('node:crypto');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('src/umbrel/web/app.js', 'utf8');
@@ -19,15 +18,16 @@ async function fixture({paired = false, supported = true, expired = false, failA
   const state = {csrf: 'fixture', pairedDevice: paired ? {deviceID, name: 'Mac'} : null, problem, engine};
   const calls = [], opened = [];
   const offer = {format: 'cache-pairing', version: 1, macDeviceID: deviceID, deviceID: Array(8).fill('BBBBBBB').join('-'), deviceName: 'Umbrel', folders: []};
-  const fragment = new URLSearchParams({secret, deviceID, name: 'Mac', handoff: supported ? '2' : '1', expires: String(Date.now() + (expired ? -1 : 300000))});
+  const fragment = new URLSearchParams({secret, deviceID, name: 'Mac', handoff: supported ? '3' : '2', expires: String(Date.now() + (expired ? -1 : 300000))});
   let now = Date.now(), recoveryLoads = 0;
-  const context = {URL, URLSearchParams, TextEncoder, Uint8Array, Date: {now: () => now}, crypto: webcrypto,
+  // No crypto: Umbrel's default plain-HTTP page has no access to browser crypto APIs.
+  const context = {URL, URLSearchParams, TextEncoder, Uint8Array, Date: {now: () => now},
     confirm: () => confirmRevoke,
     btoa: value => Buffer.from(value, 'binary').toString('base64'),
     loadRecovery: async () => { recoveryLoads++; },
     document: {getElementById: id => { assert.ok(elements[id], id); return elements[id]; }, querySelectorAll: () => []},
     window: {addEventListener(event, handler) { assert.equal(event, 'DOMContentLoaded'); queueMicrotask(handler); }},
-    location: {origin: 'https://umbrel.local:3453', hash: requesting ? '#' + fragment : recoveryLink ? '#recover' : '', hostname: 'umbrel.local', pathname: connection ? '/connection' : recovery ? '/recover' : '/', href: 'https://umbrel.local:3453/', assign: value => opened.push(value)},
+    location: {origin: 'http://umbrel.local:3453', hash: requesting ? '#' + fragment : recoveryLink ? '#recover' : '', hostname: 'umbrel.local', pathname: connection ? '/connection' : recovery ? '/recover' : '/', href: 'http://umbrel.local:3453/', assign: value => opened.push(value)},
     history: {replaceState() {}},
     fetch: async (path, options) => {
       calls.push(path);
@@ -80,14 +80,10 @@ async function fixture({paired = false, supported = true, expired = false, failA
     assert.deepEqual(app.calls, ['/api/status', '/api/connect']);
     assert.equal(app.opened.length, 1);
     const url = new URL(app.opened[0]);
-    const bytes = new TextEncoder();
-    const digest = async value => Buffer.from(await webcrypto.subtle.digest('SHA-256', bytes.encode(value)));
-    assert.equal(url.searchParams.get('request'), (await digest(secret)).toString('hex'));
-    assert.equal(url.href.includes(secret), false);
-    const packet = Buffer.from(url.searchParams.get('packet'), 'base64');
-    const key = await webcrypto.subtle.importKey('raw', await digest(secret + ':cache-handoff-v2'), 'AES-GCM', false, ['decrypt']);
-    const data = await webcrypto.subtle.decrypt({name: 'AES-GCM', iv: packet.subarray(0, 12)}, key, packet.subarray(12));
-    assert.deepEqual(JSON.parse(Buffer.from(data)), app.offer);
+    assert.equal(url.protocol, 'cache:', 'the secret only travels to the local Mac app');
+    assert.deepEqual([...url.searchParams.keys()], ['secret', 'offer']);
+    assert.equal(url.searchParams.get('secret'), secret);
+    assert.deepEqual(JSON.parse(Buffer.from(url.searchParams.get('offer'), 'base64')), app.offer);
     assert.equal(app.elements.return.href, url.href, 'blocked browser launches retain a manual fallback');
     await app.submit();
     assert.equal(app.opened.length, 1);
@@ -125,5 +121,5 @@ async function fixture({paired = false, supported = true, expired = false, failA
     assert.equal(page.elements['page-back'].hidden, false);
     assert.equal(page.recoveryLoads, 1);
   }
-  console.log('Browser approval, encrypted automatic return, duplicate prevention and expiry checks passed.');
+  console.log('Browser approval over plain HTTP, one-time secret return, duplicate prevention and expiry checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

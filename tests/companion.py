@@ -67,7 +67,7 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertIsNone(response.headers.get('WWW-Authenticate'))
         self.server.trusted_proxy = module.ipaddress.ip_address('192.0.2.1')
-        self.denied(426, '/api/status')
+        self.denied(403, '/api/status')
 
     def test_status_is_unconfigured_and_contains_no_private_key(self):
         self.engine.key = 'never-expose-this-private-key'
@@ -140,37 +140,34 @@ class CompanionTests(unittest.TestCase):
         self.engine.pair.assert_not_called()
         self.engine.export.assert_not_called()
 
-    def test_plain_http_cannot_read_setup_or_mutate_even_with_credentials(self):
-        for route in ['/', '/api/status', '/api/pairing', '/style.css', '/app.js']:
-            self.denied(426, route, secure=False)
-        for route in ['/api/connect']:
-            self.denied(426, route, body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'}, csrf=self.server.csrf,
-                        extra={'X-Forwarded-Proto': 'http'})
+    def test_missing_gateway_scheme_cannot_read_or_mutate(self):
+        for route in ['/', '/api/status', '/style.css', '/app.js']:
+            self.denied(400, route, secure=False)
+        self.denied(400, '/api/connect', body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'},
+                    csrf=self.server.csrf, secure=False)
         self.engine.enable.assert_not_called()
         self.engine.pair.assert_not_called()
 
-    def test_http_page_redirects_before_authentication_without_replaying_post(self):
-        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
-        try:
-            connection.request('GET', '/', headers={'Host': '192.0.2.10:3453',
-                               'X-Forwarded-Host': '192.0.2.10:3453', 'X-Forwarded-Proto': 'http'})
-            response = connection.getresponse()
-            self.assertEqual(response.status, 302)
-            self.assertEqual(response.getheader('Location'), 'https://192.0.2.10:3453/')
-            self.assertIsNone(response.getheader('WWW-Authenticate'))
-            response.read()
-        finally:
-            connection.close()
+    def test_umbrel_default_http_serves_and_approves_with_a_matching_origin(self):
+        # umbrelOS serves apps over plain HTTP by default; the page must work there.
+        http_request = {'X-Forwarded-Proto': 'http', 'Origin': 'http://umbrel.local:3453'}
+        with self.request('/', secure=False, extra={'X-Forwarded-Proto': 'http'}) as response:
+            self.assertEqual(response.status, 200)
+        with self.request('/api/status', secure=False, extra={'X-Forwarded-Proto': 'http'}) as response:
+            csrf = json.loads(response.read())['csrf']
+        with self.request('/api/connect', body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'},
+                          csrf=csrf, secure=False, extra=http_request) as response:
+            self.assertEqual(response.status, 200)
 
     def test_spoofed_forwarding_headers_from_another_peer_are_rejected(self):
         self.server.trusted_proxy = module.ipaddress.ip_address('192.0.2.1')
-        self.denied(426, '/api/status')
-        self.denied(426, '/api/connect', body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'}, csrf=self.server.csrf)
+        self.denied(403, '/api/status')
+        self.denied(403, '/api/connect', body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'}, csrf=self.server.csrf)
         self.engine.enable.assert_not_called()
 
     def test_unconfigured_proxy_and_subnet_trust_fail_closed(self):
         self.server.trusted_proxy = None
-        self.denied(426, '/api/status')
+        self.denied(403, '/api/status')
         with self.assertRaises(ValueError):
             module.CompanionServer(('127.0.0.1', 0), trusted_proxy='192.0.2.0/24')
 
@@ -181,7 +178,7 @@ class CompanionTests(unittest.TestCase):
             {'Host': 'umbrel.local@evil.example:3453', 'X-Forwarded-Host': 'umbrel.local@evil.example:3453'},
             {'Host': 'umbrel.local:bad', 'X-Forwarded-Host': 'umbrel.local:bad'},
         ]:
-            self.denied(426, '/api/status', extra=headers)
+            self.denied(400, '/api/status', extra=headers)
         connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
         try:
             connection.putrequest('GET', '/api/status', skip_host=True)
@@ -190,15 +187,17 @@ class CompanionTests(unittest.TestCase):
                 connection.putheader(name, value)
             connection.endheaders()
             response = connection.getresponse()
-            self.assertEqual(response.status, 426)
+            self.assertEqual(response.status, 400)
             self.assertIsNone(response.getheader('WWW-Authenticate'))
             response.read()
         finally:
             connection.close()
 
-    def test_insecure_origin_is_rejected_even_on_secure_proxy_request(self):
-        self.denied(403, '/api/connect', body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'}, csrf=self.server.csrf,
-                    extra={'Origin': 'http://umbrel.local:3453'})
+    def test_origin_must_match_the_gateway_scheme(self):
+        body = {'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'}
+        self.denied(403, '/api/connect', body=body, csrf=self.server.csrf, extra={'Origin': 'http://umbrel.local:3453'})
+        self.denied(403, '/api/connect', body=body, csrf=self.server.csrf, secure=False,
+                    extra={'X-Forwarded-Proto': 'http', 'Origin': 'https://umbrel.local:3453'})
         self.engine.enable.assert_not_called()
 
     def test_loopback_health_does_not_require_https_or_start_engine(self):

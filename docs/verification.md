@@ -7,7 +7,7 @@ Use disposable folders and identities. Never substitute an existing sync directo
 | Command | Covers |
 | --- | --- |
 | `swift test` | State, pairing, folder safety, ignores and catalog rules |
-| `python3 tests/companion.py` | HTTPS, gateway trust, approval and recovery |
+| `python3 tests/companion.py` | Gateway trust, HTTP and HTTPS origins, approval and recovery |
 | `python3 tests/folder-catalog.py` | Folder requests, collisions and interrupted operations |
 | `node tests/browser-handoff.cjs` | Browser handoff and recovery routing; no UI automation |
 | `python3 tests/commands.py` | CLI dispatch, engine verification and update selection |

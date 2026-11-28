@@ -4,8 +4,8 @@ Cache is in development. It has not had an independent security audit and is not
 
 ## Boundaries
 
-- Umbrel authenticates the browser and terminates HTTPS. Keep **Require Umbrel login** enabled; Cache has no second account system.
-- Pairing requires one explicit approval. Umbrel and the Mac show the same code, so a forwarded link for someone else's device is recognizable, and the Mac names the Umbrel host it opens. The return to the Mac is encrypted, single-use and expires after five minutes. The handoff secret stays in browser memory and a URL fragment, never a server request or persistent browser storage.
+- Umbrel authenticates the browser. Like Umbrel's own dashboard, Cache's page uses plain HTTP on your network by default and also works over Umbrel's HTTPS. Keep **Require Umbrel login** enabled; Cache has no second account system.
+- Pairing requires one explicit approval. Umbrel and the Mac show the same code, so a forwarded link for someone else's device is recognizable, and the Mac names the Umbrel host it opens. The page returns the Mac's one-time secret with the approval through the local `cache://` link, so a website that never received the secret can't forge one. The secret works once, expires after five minutes and never reaches a server or persistent browser storage.
 - Syncthing encrypts device-to-device traffic. Administration is authenticated on literal loopback; redirects and HTTP proxies are disabled.
 - The companion runs without root, capabilities or Docker access. Its writable scope is app data, temporary storage and the Home folder granted in Umbrel.
 - The approved Mac can access the offered Home catalog. Mac selection controls downloads; it is not a server-side permission boundary against a compromised paired Mac.

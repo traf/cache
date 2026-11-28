@@ -21,9 +21,9 @@ docs/               Design, architecture and verification
 
 ## Pairing and storage
 
-1. The Mac opens Cache through Umbrel's authenticated HTTPS gateway. An ephemeral request secret stays in the URL fragment and process memory.
+1. The Mac opens Cache through Umbrel's authenticated gateway, over plain HTTP like Umbrel's dashboard. A one-time secret stays in the URL fragment and process memory.
 2. One explicit browser approval creates or updates the authorized peer and returns its public identity and Home catalog in the same response. There is no separate credential or exchange endpoint.
-3. Web Crypto encrypts the callback; CryptoKit validates it on the requesting Mac. The five-minute, single-use binding prevents another callback from substituting a peer. This small handoff is Cache-owned integration code, not Syncthing's pairing protocol.
+3. The page returns the secret with the offer through the local `cache://` link; the Mac checks the secret and that the offer names this Mac. The five-minute, single-use binding prevents another callback from substituting a peer. No browser crypto is needed, so it works over plain HTTP. This small handoff is Cache-owned integration code, not Syncthing's pairing protocol.
 4. The Mac presents one folder list, all checked initially as a draft. Start syncing requires a real pending offer from the approved Syncthing peer, safe destination names, distinct roots and disk headroom. Saved deselections persist.
 
 Selected folders use complete local copies under `~/Cache`. New populated destinations are refused. Deselecting pauses the Syncthing folder, retaining its index, marker and both file copies. Reselecting verifies the marker and resumes the same configuration. An uncertain configuration-write outcome stops the engine and retains its state for recovery.
@@ -34,7 +34,7 @@ New folders enable two-way sync and five incoming versions. Existing settings ar
 
 ## Companion
 
-`server.py` serves setup and recovery behind Umbrel login and HTTPS. Mutations are limited to `/api/connect` and `/api/recovery/restore`, with same-origin CSRF protection. Recovery accepts one authorized folder, archived relative path and exact version returned by Syncthing. It never proxies arbitrary engine requests. `engine.py` configures one Syncthing child through its supported API. The home page lists shared folders. `/recover` loads saved versions separately, groups files by location and offers a reversible system-file filter. Archives load on entering recovery, changing folders or restoring; the browser does not poll transfers. The Mac uses its existing loopback `EngineAdmin` client for local recovery.
+`server.py` serves setup and recovery behind Umbrel login, over the HTTP or HTTPS scheme Umbrel's gateway reports. Mutations are limited to `/api/connect` and `/api/recovery/restore`, with same-origin CSRF protection. Recovery accepts one authorized folder, archived relative path and exact version returned by Syncthing. It never proxies arbitrary engine requests. `engine.py` configures one Syncthing child through its supported API. The home page lists shared folders. `/recover` loads saved versions separately, groups files by location and offers a reversible system-file filter. Archives load on entering recovery, changing folders or restoring; the browser does not poll transfers. The Mac uses its existing loopback `EngineAdmin` client for local recovery.
 
 The package mounts Umbrel Home at `/umbrel-home`. Visible immediate directories form the catalog, with IDs assigned when first shared and retained through coordinated renames. Syncthing markers protect unavailable roots. Hidden entries, symlinks and loose files are excluded. One approval offers the catalog; one Mac screen selects downloads into `~/Cache`. All are initially checked without activating sync. Saved deselections persist. Sources remain outside app data; there is no host networking, Docker socket or elevated capability.
 
