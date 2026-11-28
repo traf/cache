@@ -10,11 +10,14 @@ struct PanelPage<Header: View, Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            header()
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, CacheTheme.headerInset - CacheTheme.inset)
-                .padding(.top, CacheTheme.headerInset - CacheTheme.inset)
-                .layoutPriority(1)
+            // A page without a header starts its content at the top.
+            if Header.self != EmptyView.self {
+                header()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, CacheTheme.headerInset - CacheTheme.inset)
+                    .padding(.top, CacheTheme.headerInset - CacheTheme.inset)
+                    .layoutPriority(1)
+            }
             ViewThatFits(in: .vertical) {
                 content().fixedSize(horizontal: false, vertical: true)
                 ScrollView {

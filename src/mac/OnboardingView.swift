@@ -8,10 +8,7 @@ struct OnboardingView: View {
 
     var body: some View {
         PanelPage(maximumHeight: maximumHeight) {
-            HStack {
-                Spacer()
-                CacheMenu(model: model, navigate: navigate)
-            }
+            EmptyView()
         } content: {
             VStack(spacing: 24) {
                 BrandIcon(size: 96).accessibilityHidden(true)
@@ -30,6 +27,12 @@ struct OnboardingView: View {
             } label: {
                 Text("Set up Cache").frame(maxWidth: .infinity)
             }.cacheAction(prominent: true).keyboardShortcut(.defaultAction)
+        }
+        // The menu floats in the corner, where other pages put it in their header,
+        // so the welcome content isn't pushed down by an otherwise empty row.
+        .overlay(alignment: .topTrailing) {
+            CacheMenu(model: model, navigate: navigate)
+                .padding([.top, .trailing], CacheTheme.headerInset - CacheTheme.inset)
         }
     }
 }
