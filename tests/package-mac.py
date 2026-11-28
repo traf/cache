@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 import plistlib
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPOSITORY / "scripts/mac"))
 spec = importlib.util.spec_from_file_location("package_mac", REPOSITORY / "scripts/mac/package.py")
 package_mac = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package_mac)
@@ -68,12 +70,15 @@ class PackageTests(unittest.TestCase):
         if command[0] == "codesign" and "--sign" in command and command[-1].endswith("/syncthing"):
             with Path(command[-1]).open("ab") as stream:
                 stream.write(b"simulated signature")
-        if command[:2] == ["hdiutil", "create"]:
-            Path(command[-1]).write_bytes(b"simulated disk image")
         return ""
 
+    @staticmethod
+    def image(payload, image):
+        Path(image).write_bytes(b"simulated disk image")
+
     def test_preview_only_changes_the_staged_copy(self):
-        with patch.object(package_mac, "run", side_effect=self.tool):
+        with patch.object(package_mac, "run", side_effect=self.tool), \
+             patch.object(package_mac.dmg, "create", side_effect=self.image):
             artifact = package_mac.package(self.app, self.output)
         staged = self.output / "staging/Cache.app"
         self.assertTrue(plistlib.loads((staged / "Contents/Info.plist").read_bytes())["CacheDistribution"])
@@ -92,12 +97,11 @@ class PackageTests(unittest.TestCase):
                          record["minimumMacOS"])
 
     def test_interrupted_packaging_and_retry_preserve_every_existing_file(self):
-        def failure(command):
-            if command[:2] == ["hdiutil", "create"]:
-                Path(command[-1]).write_bytes(b"interrupted output")
-                raise ValueError("simulated interruption")
-            return self.tool(command)
-        with patch.object(package_mac, "run", side_effect=failure):
+        def failure(payload, image):
+            Path(image).write_bytes(b"interrupted output")
+            raise ValueError("simulated interruption")
+        with patch.object(package_mac, "run", side_effect=self.tool), \
+             patch.object(package_mac.dmg, "create", side_effect=failure):
             with self.assertRaises(ValueError):
                 package_mac.package(self.app, self.output)
         interrupted = self.snapshot(self.output)

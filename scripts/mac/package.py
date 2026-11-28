@@ -11,6 +11,8 @@ import re
 import subprocess
 import sys
 
+import dmg
+
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
     "Contents/Info.plist", "Contents/MacOS/Cache", "Contents/Resources/Cache.icns",
@@ -212,8 +214,7 @@ def package(app, output, identity=None):
     mode = "candidate" if identity else "preview"
     name = f"Cache-{info['CFBundleShortVersionString']}-universal-{mode}.dmg"
     partial = output / ".incomplete.dmg"
-    run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO", "-volname",
-         "Cache - drag to Applications", "-srcfolder", str(payload), str(partial)])
+    dmg.create(payload, partial)
     if identity:
         run(["codesign", "--sign", identity, "--timestamp", str(partial)])
         run(["codesign", "--verify", "--strict", str(partial)])

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 
+import dmg
 from package import bundle_digest, digest, reserve_output, run, validate_identity
 
 
@@ -68,8 +69,7 @@ def prepare(candidate, output, profile, identity):
     (payload / "Applications").symlink_to("/Applications", target_is_directory=True)
     name = "Cache.dmg"  # A plain name; the release tag carries the version.
     image = output / name
-    run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO", "-volname",
-         "Cache - drag to Applications", "-srcfolder", str(payload), str(image)])
+    dmg.create(payload, image)
     run(["codesign", "--sign", identity, "--timestamp", str(image)])
     notarize(image, profile, output, "dmg")
     run(["xcrun", "stapler", "staple", str(image)])
