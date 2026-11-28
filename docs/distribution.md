@@ -30,7 +30,7 @@ cache release
 
 One command builds, signs, notarizes and publishes the Mac app to GitHub Releases. It stops unless the checkout is clean, pushed to `main` and its checks passed, and unless the build number beats the published one. The `v<version>` tag always points at the released commit. Pass `--identity` and `--profile` once; they're remembered in ignored `.build/mac-release.json`.
 
-To ship a fix: commit, raise `CFBundleVersion` (or run `cache version` for a new version), push, wait for checks, then `cache release`.
+To ship: commit, run `cache version minor` (1.2 → 1.3), push, wait for checks, then `cache release`.
 
 ## Prepare by hand
 
