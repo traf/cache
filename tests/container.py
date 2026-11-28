@@ -100,7 +100,7 @@ assert '0100007F:20C2' in listeners and '00000000:20C2' not in listeners
                 raise AssertionError('The inaccessible new folder was not reported')
             inside('''from pathlib import Path
 state=request('/api/status')
-assert state['engine']=='running' and 'read and write access' in state['problem']
+assert state['engine']=='running' and 'write to it' in state['problem']
 record=json.loads(Path('/data/session.json').read_text())
 assert [folder['name'] for folder in record['folders']]==['Fixture']
 assert not Path('/umbrel-home/App-created/.stfolder').exists()

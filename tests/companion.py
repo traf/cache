@@ -485,6 +485,15 @@ class HomeCatalogTests(unittest.TestCase):
         self.assertTrue(all(len(call.args) == 1 for call in self.engine.api.call_args_list), 'unchanged catalog must only read configuration')
         self.assertEqual(self.written['devices'], previous['devices'])
 
+    def test_an_unwritable_home_folder_never_blocks_approving_a_mac(self):
+        downloads = next(p for p in self.source.iterdir() if p.name == 'Downloads')
+        with patch('engine.os.access', side_effect=lambda path, mode: path != downloads):
+            self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        self.assertEqual(self.engine.record['peers'][0]['deviceID'], PEER_ID)
+        self.assertNotIn('Downloads', {f['name'] for f in self.engine.record['folders']})
+        self.assertEqual(len(self.engine.record['folders']), 5)
+        self.assertFalse((downloads / '.stfolder').exists())
+
     def test_unwritable_new_home_folder_does_not_stop_existing_sync(self):
         self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
         previous = json.loads(json.dumps(self.written))

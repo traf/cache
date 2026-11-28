@@ -278,10 +278,24 @@ class Engine:
         # Only an explicit authenticated approval makes the catalog available to this Mac.
         # The Mac still accepts individual folders before any files transfer.
         with self.lock:
-            sources = self.mounted()
-            self.pair(device_id, device_name, {slot: value["path"].name for slot, value in sources.items()}, consent, home_catalog=True)
+            self.pair(device_id, device_name, self._home_selection(), consent, home_catalog=True)
             if self.grants is None:
                 Catalog.for_mac(self, device_id).configure()
+
+    def _home_selection(self):
+        """Home folders to share: every one already shared, plus new ones Cache can write.
+
+        A Home folder Cache can't write (often Umbrel's Downloads) is left out rather
+        than blocking approval or the other folders; it's offered once access allows.
+        """
+        shared = {folder["slot"] for folder in self.record["folders"]} if self.record else set()
+        return {slot: value["path"].name for slot, value in self.mounted().items()
+                if slot in shared or os.access(value["path"], os.R_OK | os.W_OK | os.X_OK)}
+
+    def _unshareable(self):
+        """Names of Home folders left out because Cache can't write them."""
+        selection = self._home_selection()
+        return sorted(value["path"].name for slot, value in self.mounted().items() if slot not in selection)
 
     def refresh_folder_requests(self):
         """Check each Mac's tiny request file without repeatedly enumerating Home."""
@@ -317,11 +331,15 @@ class Engine:
                 for mac in macs.approved(self.record):
                     Catalog.for_mac(self, mac["deviceID"]).configure()
                 Catalog.refresh_all(self)
-                sources = self.mounted()
                 self._check_grants()
-                if set(sources) - {folder["slot"] for folder in folders}:
-                    self._share({slot: value["path"].name for slot, value in sources.items()}, True)
-                self.problem = None
+                selection = self._home_selection()
+                if set(selection) - {folder["slot"] for folder in folders}:
+                    self._share(selection, True)
+                skipped = self._unshareable()
+                self.problem = (f"“{skipped[0]}” isn’t shared: Cache can’t write to it on Umbrel."
+                                if len(skipped) == 1 else
+                                f"{len(skipped)} folders aren’t shared: Cache can’t write to them on Umbrel."
+                                if skipped else None)
             except FolderAccessError as error:
                 self.problem = str(error)
             except Exception:
