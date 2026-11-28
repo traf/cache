@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import tarfile
 
@@ -45,7 +46,14 @@ def guarded_update(ssh, bundle, record):
             for name in ['bundle.json', *record['files']]:
                 archive.add(bundle / name, arcname=name, recursive=False)
         stream.seek(0)
-        subprocess.run(ssh + [command + '--update'], stdin=stream, check=True)
+        result = subprocess.run(ssh + [command + '--update'], stdin=stream, stderr=subprocess.PIPE, text=True)
+    if result.returncode:
+        sys.stderr.write(result.stderr)
+        # The helper only installs packages identical to the approved one. It refuses a
+        # changed package before touching anything, so the password path can take over.
+        if 'administrator approval required' in result.stderr:
+            return None
+        raise subprocess.CalledProcessError(result.returncode, 'guard --update')
     print('Updated. Refresh Cache on Umbrel.')
     return 0
 
@@ -87,7 +95,7 @@ def update_umbrel(host=None):
             result = guarded_update(['ssh', '-T', *options, host], bundle, record)
             if result is not None:
                 return result
-            print("The scoped helper can't read this install. Continuing with your Umbrel password.", flush=True)
+            print("The scoped helper can't apply this update. Continuing with your Umbrel password.", flush=True)
         target = record["update"]["toVersion"]
         print(f"Checking Cache on {host}. Use your Umbrel password if asked.", flush=True)
         with tempfile.TemporaryDirectory(prefix="cache-ssh-") as directory:
