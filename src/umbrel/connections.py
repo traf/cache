@@ -12,33 +12,50 @@ def read_private(path):
     return json.loads(path.read_text())
 
 
-def desired(record, config, peer, device_template=None):
+def desired(record, config, peers, device_template=None):
+    """The record and engine config with exactly `peers` approved.
+
+    Shared folders go to every approved Mac; each private channel only to its
+    owner. Removed Macs are remembered so their old requests never replay.
+    """
     from engine import DEVICE_ID, valid_name
+    import macs
     own = record["deviceID"]
-    previous = record.get("peer")
-    if peer is not None and (set(peer) != {"deviceID", "name"} or not DEVICE_ID.fullmatch(peer["deviceID"])
-                             or peer["deviceID"] == own or not valid_name(peer["name"])):
+    previous = macs.approved_ids(record)
+    wanted = [mac["deviceID"] for mac in peers]
+    if (len(peers) > macs.MAX_MACS or len(set(wanted)) != len(wanted)
+            or any(set(mac) != {"deviceID", "name"} or not DEVICE_ID.fullmatch(mac["deviceID"])
+                   or mac["deviceID"] == own or not valid_name(mac["name"]) for mac in peers)):
         raise ValueError("Invalid Mac connection.")
-    expected = {own} | ({previous["deviceID"]} if previous else set())
-    if {d["deviceID"] for d in config["devices"]} != expected or any(
-            {d["deviceID"] for d in f["devices"]} != expected for f in config["folders"]):
+    if {d["deviceID"] for d in config["devices"]} != {own} | previous or any(
+            {d["deviceID"] for d in f["devices"]} != {own} | macs.peers_of(record, f["id"], previous)
+            for f in config["folders"]):
         raise ValueError("The engine peer configuration changed. Sync has stopped for recovery.")
     updated, settings = copy.deepcopy(record), copy.deepcopy(config)
-    updated["peer"] = peer
-    if previous:
-        updated["revokedPeers"] = sorted(set(record.get("revokedPeers", [])) | {previous["deviceID"]})
-    settings["devices"] = [d for d in settings["devices"] if d["deviceID"] == own]
-    if peer:
+    updated["catalogs"] = macs.channels(record)
+    updated.pop("catalog", None)
+    updated.pop("peer", None)
+    updated["peers"] = copy.deepcopy(peers)
+    removed = previous - set(wanted)
+    if removed:
+        updated["revokedPeers"] = sorted(set(record.get("revokedPeers", [])) | removed)
+    existing = {d["deviceID"]: d for d in settings["devices"]}
+    settings["devices"] = [existing[own]]
+    for mac in peers:
+        if mac["deviceID"] in existing:
+            settings["devices"].append(existing[mac["deviceID"]])
+            continue
         if not isinstance(device_template, dict):
             raise ValueError("The new device defaults could not be verified.")
         device = copy.deepcopy(device_template)
-        device.update(deviceID=peer["deviceID"], name=peer["name"], addresses=["dynamic"],
+        device.update(deviceID=mac["deviceID"], name=mac["name"], addresses=["dynamic"],
                       introducer=False, autoAcceptFolders=False, paused=False)
         settings["devices"].append(device)
     for folder in settings["folders"]:
-        folder["devices"] = [d for d in folder["devices"] if d["deviceID"] == own]
-        if peer:
-            folder["devices"].append({"deviceID": peer["deviceID"], "introducedBy": "", "encryptionPassword": ""})
+        kept = {d["deviceID"]: d for d in folder["devices"]}
+        folder["devices"] = [kept[own]] + [
+            kept.get(device, {"deviceID": device, "introducedBy": "", "encryptionPassword": ""})
+            for device in wanted if device in macs.peers_of(updated, folder["id"], set(wanted))]
     return updated, settings
 
 
@@ -59,8 +76,8 @@ def journal_path(engine):
     return engine.data / "connection.json"
 
 
-def change(engine, peer):
-    """Caller holds the engine lock and has authenticated explicit consent."""
+def change(engine, peers):
+    """Approve exactly `peers`. Caller holds the engine lock and has authenticated consent."""
     from engine import atomic_json
     path = journal_path(engine)
     if path.exists() or path.is_symlink():
@@ -70,10 +87,10 @@ def change(engine, peer):
             raise ValueError("Finish the current folder operation before changing the connection.")
         engine._audit()
         before = engine.api("config")
-        defaults = engine.api("config/defaults/device") if peer else None
-        desired(engine.record, before, peer, defaults)
-        operation = {"version": 1, "id": str(uuid.uuid4()), "record": engine.record,
-                     "config": before, "peer": peer, "deviceTemplate": defaults}
+        defaults = engine.api("config/defaults/device")
+        desired(engine.record, before, peers, defaults)
+        operation = {"version": 2, "id": str(uuid.uuid4()), "record": engine.record,
+                     "config": before, "peers": peers, "deviceTemplate": defaults}
         atomic_json(path, operation)
         finish(engine, operation)
     except Exception:
@@ -85,7 +102,7 @@ def change(engine, peer):
 def finish(engine, operation, *, paused=False):
     validate(engine, operation)
 
-    updated, settings = desired(operation["record"], operation["config"], operation["peer"], operation["deviceTemplate"])
+    updated, settings = desired(operation["record"], operation["config"], target(operation), operation["deviceTemplate"])
     if engine.record not in (operation["record"], updated):
         raise ValueError("Private state changed during the connection operation.")
     current = comparable(engine.api("config"), paused=paused)
@@ -101,8 +118,15 @@ def finish(engine, operation, *, paused=False):
     engine.catalog_stamp = None
 
 
+def target(operation):
+    """The Macs a journal approves; version 1 journals named one Mac or none."""
+    if operation["version"] == 1:
+        return [operation["peer"]] if operation["peer"] else []
+    return operation["peers"]
+
+
 def validate(engine, operation):
-    if (operation.get("version") != 1 or str(uuid.UUID(operation["id"])) != operation["id"]
+    if (operation.get("version") not in (1, 2) or str(uuid.UUID(operation["id"])) != operation["id"]
             or operation["record"]["deviceID"] != engine.device_id):
         raise ValueError("Unexpected connection recovery record.")
 
@@ -137,7 +161,7 @@ def archive(engine, operation):
 def resume(engine):
     operation = read_private(journal_path(engine))
     validate(engine, operation)
-    updated, _ = desired(operation["record"], operation["config"], operation["peer"], operation["deviceTemplate"])
+    updated, _ = desired(operation["record"], operation["config"], target(operation), operation["deviceTemplate"])
     if engine.record not in (operation["record"], updated):
         raise ValueError("Private state changed during the connection operation.")
     # Both sides of the journal are known. Audit whichever complete config reached disk.

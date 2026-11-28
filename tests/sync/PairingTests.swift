@@ -81,10 +81,27 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(FolderSelection().ids.isEmpty, "Discovery must not select or download folders")
     }
 
-    func testCatalogRefreshRejectsRenamesAndUnsafeOrAmbiguousOffers() throws {
+    func testFolderNotOnThisMacTakesUmbrelsNewName() throws {
+        // Another Mac renamed it; this Mac hasn't downloaded it, so nothing local moves.
+        let offer = try PairingOffer.decode(data(), for: mac)
+        let renamed = try offer.refreshing(pending: pending([(offer.folders[0].id, "Renamed")]))
+        XCTAssertEqual(renamed.folders.first { $0.id == offer.folders[0].id }?.name, "Renamed")
+        XCTAssertEqual(renamed.folders.count, offer.folders.count)
+    }
+
+    func testEachMacHasItsOwnChannelInEitherForm() {
+        let prefix = "cache-\(installation)-"
+        XCTAssertTrue(PairingOffer.isChannel(prefix + "catalog"), "single-Mac installs keep their channel")
+        XCTAssertTrue(PairingOffer.isChannel(prefix + "catalog-0a1b2c3d"))
+        for id in [prefix + "catalog-0A1B2C3D", prefix + "catalog-0a1b", prefix + "catalog-0a1b2c3d4", prefix + "catalogs", "catalog"] {
+            XCTAssertFalse(PairingOffer.isChannel(id), id)
+        }
+    }
+
+    func testCatalogRefreshRejectsUnsafeOrAmbiguousOffers() throws {
         let offer = try PairingOffer.decode(data(), for: mac)
         let second = "cache-\(installation)-2"
-        for entries in [[(offer.folders[0].id, "Renamed")], [(second, "../escape")],
+        for entries in [[(second, "../escape")],
                         [(second, "documents")], [("arbitrary-id", "Photos")]] {
             XCTAssertThrowsError(try offer.refreshing(pending: pending(entries)))
         }

@@ -50,6 +50,14 @@ public enum FolderCatalog {
         public let replies: [Reply]
         /// Request kinds this companion understands; older ones send none.
         public let features: [String]?
+        /// Umbrel's shared folders, so this Mac follows renames made on another Mac.
+        public let folders: [Shared]?
+        /// Folders another Mac removed from Cache; this Mac sets its copy aside too.
+        public let removed: [String]?
+    }
+    public struct Shared: Codable, Sendable {
+        public let id: String
+        public let name: String
     }
     public struct Identity: Codable, Equatable, Sendable {
         // Keep the old device number only to validate upgrades in the same mount.

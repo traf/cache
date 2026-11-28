@@ -35,15 +35,17 @@ public struct PairingOffer: Codable, Sendable, Equatable {
         var updated = Dictionary(uniqueKeysWithValues: folders.map { ($0.id, $0) })
         for (id, folder) in pending {
             guard let peer = folder.offeredBy[deviceID] else { continue }
-            if id.hasSuffix("-catalog") {
+            if Self.isChannel(id) {
+                // Only this Mac's own private channel; never another Mac's.
                 let expected = self.catalogID ?? folders.first.flatMap { FolderCatalog.prefix(for: $0.id).map { $0 + "catalog" } }
                 guard id == expected, peer.receiveEncrypted != true, peer.remoteEncrypted != true else { continue }
                 catalogID = id
                 continue
             }
-            guard peer.receiveEncrypted != true, peer.remoteEncrypted != true,
-                  updated[id].map({ $0.name == peer.label }) ?? true else { throw SetupError.invalidOffer }
-            if updated[id] == nil { updated[id] = Folder(id: id, name: peer.label, bytes: nil) }
+            guard peer.receiveEncrypted != true, peer.remoteEncrypted != true else { throw SetupError.invalidOffer }
+            // A pending folder isn't on this Mac yet, so Umbrel's current name wins
+            // (another Mac may have renamed it).
+            updated[id] = Folder(id: id, name: peer.label, bytes: updated[id]?.bytes)
         }
         let next = updated.values.map { Folder(id: $0.id, name: $0.name, bytes: sizes[$0.id] ?? $0.bytes) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -67,7 +69,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
                   validFolderName(folder.name), folder.bytes.map({ $0 >= 0 }) ?? true else { throw SetupError.invalidOffer }
         }
         if let catalog = offer.catalogID {
-            guard let prefix = FolderCatalog.prefix(for: catalog), catalog == prefix + "catalog",
+            guard let prefix = FolderCatalog.prefix(for: catalog), isChannel(catalog),
                   offer.folders.allSatisfy({ FolderCatalog.prefix(for: $0.id) == prefix }) else { throw SetupError.invalidOffer }
         }
         return offer
@@ -89,6 +91,13 @@ public struct PairingOffer: Codable, Sendable, Equatable {
 
     public static func validDeviceID(_ id: String) -> Bool {
         id.range(of: "^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}\\z", options: .regularExpression) != nil
+    }
+
+    /// A Mac's private request channel: `<prefix>catalog`, or `<prefix>catalog-<8 hex>` per Mac.
+    static func isChannel(_ id: String) -> Bool {
+        guard let prefix = FolderCatalog.prefix(for: id) else { return false }
+        let rest = id.dropFirst(prefix.count)
+        return rest == "catalog" || rest.range(of: "^catalog-[a-f0-9]{8}\\z", options: .regularExpression) != nil
     }
 
     public static func validFolderName(_ name: String) -> Bool {

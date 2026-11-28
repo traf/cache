@@ -36,7 +36,7 @@ New folders enable two-way sync and five incoming versions. Existing settings ar
 
 `server.py` serves setup and recovery behind Umbrel login, over the HTTP or HTTPS scheme Umbrel's gateway reports. Mutations are limited to `/api/connect` and `/api/recovery/restore`, with same-origin CSRF protection. Recovery accepts one authorized folder, archived relative path and exact version returned by Syncthing. It never proxies arbitrary engine requests. `engine.py` configures one Syncthing child through its supported API. The home page lists shared folders. `/recover` loads saved versions separately, groups files by location and offers a reversible system-file filter. Archives load on entering recovery, changing folders or restoring; the browser does not poll transfers. The Mac uses its existing loopback `EngineAdmin` client for local recovery.
 
-The package mounts Umbrel Home at `/umbrel-home`. Visible immediate directories form the catalog, with IDs assigned when first shared and retained through coordinated renames. Syncthing markers protect unavailable roots. Hidden entries, symlinks and loose files are excluded. One approval offers the catalog; one Mac screen selects downloads into `~/Cache`. All are initially checked without activating sync. Saved deselections persist. Sources remain outside app data; there is no host networking, Docker socket or elevated capability.
+The package mounts Umbrel Home at `/umbrel-home`. Visible immediate directories form the catalog, with IDs assigned when first shared and retained through coordinated renames. Syncthing markers protect unavailable roots. Hidden entries, symlinks and loose files are excluded. Each approved Mac gets the catalog and selects its own downloads into `~/Cache`. All are initially checked without activating sync. Saved deselections persist. Sources remain outside app data; there is no host networking, Docker socket or elevated capability.
 
 After Home approval, the companion checks for new immediate folders every 15 seconds through the existing server maintenance loop. It offers additions to the same peer through Syncthing, preserving existing folder settings and pause state. The Mac checks local change stamps each second and refreshes the catalog when they change, while requests are pending or after five seconds. New remote entries remain unselected after the initial selection; new local folders opt in after Start syncing. Offline lists and in-progress choices are preserved. Selected-folder sizes follow the local index; unselected folders retain their last known size, or show size unavailable, because Syncthing does not provide their index before acceptance. Missing roots are followed only when the saved directory identity proves a local rename. Replaced or ambiguous roots are rejected.
 
@@ -56,7 +56,7 @@ Engine updates ship with reviewed Cache releases. Self-updating binaries would i
 
 ## Prototype limits
 
-- One Mac per companion; up to 256 Home folders
+- Up to 8 Macs per Umbrel; up to 256 Home folders
 - Reset/revocation still needs a dedicated flow; legacy empty approvals need one Home approval
 - Basic real-device download has been observed; separate-network relays, conflicts, removal and recovery need broader verification
 - No published image, store submission, Mac signing/notarization or independent security review

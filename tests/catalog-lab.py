@@ -54,7 +54,7 @@ def run():
             mac.config.write(mac.home / 'config.xml')
             mac.start()
             engine.pair_home(mac.id, 'Fixture Mac', 'yes')
-            control_id = catalog.Catalog(engine).folder_id
+            control_id = catalog.Catalog.for_mac(engine, mac.id).folder_id
             doc_id = next(f['id'] for f in engine.record['folders'] if f['name'] == 'documents')
             control = mac.home / 'catalog'
             control.mkdir()
@@ -177,8 +177,9 @@ def run():
             # configuration write. Restart must finish that exact operation.
             docs = relocate(doc_id, docs, 'notes')
             value = request(doc_id, 'notes', 'docs')
-            lab.wait_for('rename request arrives', lambda: (engine.data / 'catalog/mac.json').exists() and
-                         json.loads((engine.data / 'catalog/mac.json').read_text())['requests'][0]['token'] == value['token'])
+            channel = catalog.macs.channel_path(engine.data, control_id) / 'mac.json'
+            lab.wait_for('rename request arrives', lambda: channel.exists() and
+                         json.loads(channel.read_text())['requests'][0]['token'] == value['token'])
             real_api = engine.api
             def interrupted(endpoint, method='GET', body=None, **query):
                 if endpoint == 'config' and method == 'PUT':
@@ -211,13 +212,13 @@ def run():
                 assert (outside / name).read_text() == content
             assert not (sources / 'notes').exists()
             assert doc_id not in {f['id'] for f in engine.record['folders']}
-            assert doc_id not in {f['id'] for f in engine.export()['folders']}
+            assert doc_id not in {f['id'] for f in engine.export(mac.id)['folders']}
             engine.stop()
             engine = pairing.IsolatedEngine(root / 'companion', sources, port, sync_port)
             engine.restore()
             assert engine.running, engine.problem
             engine.refresh_home()
-            assert doc_id not in {f['id'] for f in engine.export()['folders']}
+            assert doc_id not in {f['id'] for f in engine.export(mac.id)['folders']}
             assert len(list((sources / '.cache-removed').iterdir())) == 1
             print('PASS removed folder is set aside whole on Umbrel, kept on the Mac and stays out after restart', flush=True)
         finally:

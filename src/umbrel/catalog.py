@@ -1,6 +1,6 @@
-"""Coordinate top-level folder names over the already paired Syncthing peer.
+"""Coordinate top-level folder names with each approved Mac.
 
-One writer per manifest. Requests never authorize another peer, arbitrary paths,
+Each Mac has its own private channel, so every manifest has one writer. Requests never authorize another peer, arbitrary paths,
 merges or deletions. A folder removed on the Mac is moved into Home/.cache-removed,
 never deleted. The journal makes an interrupted directory move recoverable.
 """
@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import time
 import unicodedata
+
+import macs
 
 REMOVED = ".cache-removed"
 
@@ -37,19 +39,48 @@ def move(source, destination):
         raise OSError(ctypes.get_errno(), "The destination already exists or the folder could not be renamed.")
 
 
-class Catalog:
-    def __init__(self, engine):
-        self.engine = engine
-        self.path = engine.data / "catalog"
+def removed_root(engine):
+    root = engine.source_root / REMOVED
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise ValueError("Home/.cache-removed is not an ordinary folder.")
+    return root
 
-    @property
-    def folder_id(self):
-        return f"cache-{self.engine.record['installationID']}-catalog"
+
+def removed_path(engine, pending):
+    return removed_root(engine) / pending["removedName"]
+
+
+class Catalog:
+    """One Mac's private request channel: mac.json in, umbrel.json out."""
+
+    def __init__(self, engine, folder_id):
+        self.engine = engine
+        self.folder_id = folder_id
+        self.owner = macs.channels(engine.record).get(folder_id)
+        self.path = macs.channel_path(engine.data, folder_id)
+
+    @classmethod
+    def for_mac(cls, engine, device_id):
+        owned = [i for i, owner in macs.channels(engine.record).items() if owner == device_id]
+        return cls(engine, owned[0] if owned else macs.new_channel(engine.record, device_id))
+
+    @classmethod
+    def refresh_all(cls, engine):
+        """Finish an interrupted folder change once, then answer every approved Mac."""
+        pending = engine.record.get("catalogPending")
+        approved = macs.approved_ids(engine.record)
+        channels = [cls(engine, i) for i, owner in sorted(macs.channels(engine.record).items()) if owner in approved]
+        if pending and channels:
+            channels[0].apply(pending["request"])
+        for channel in channels:
+            channel.refresh()
 
     def configure(self):
         engine = self.engine
-        if engine.grants is not None or not engine.record.get("peer"):
+        if engine.grants is not None or self.folder_id not in macs.channels(engine.record) and not self.claim():
             return
+        if self.owner not in macs.approved_ids(engine.record):
+            return  # A revoked Mac's channel stays as it is.
         if self.path.is_symlink():
             raise ValueError("The private folder catalog is unavailable.")
         self.path.mkdir(mode=0o700, exist_ok=True)
@@ -71,42 +102,51 @@ class Catalog:
         folder = engine.api("config/defaults/folder")
         folder.update(id=self.folder_id, label="Cache folder catalog", path=str(self.path), markerName=".stfolder",
                       type="sendreceive", paused=False, fsWatcherEnabled=True, fsWatcherDelayS=1,
-                      devices=[{"deviceID": engine.device_id}, {"deviceID": engine.record["peer"]["deviceID"]}],
+                      devices=[{"deviceID": engine.device_id}, {"deviceID": self.owner}],
                       minDiskFree={"value": 1, "unit": "%"})
-        # An interrupted config write is recognized by its exact ID/path on restore.
-        engine.record["catalog"] = True
-        engine._save()
         config["folders"].append(folder)
         engine.api("config", "PUT", config)
+
+    def claim(self):
+        """Record a new channel for an approved Mac before its folder exists.
+
+        An interrupted config write is recognized by its exact ID and path on restore.
+        """
+        engine = self.engine
+        candidates = [m for m in macs.approved_ids(engine.record) if macs.new_channel(engine.record, m) == self.folder_id]
+        if len(candidates) != 1:
+            return False
+        self.owner = candidates[0]
+        engine.record["catalogs"] = {**macs.channels(engine.record), self.folder_id: self.owner}
+        engine.record.pop("catalog", None)
+        engine._save()
+        return True
 
     def verify(self, folder):
         engine = self.engine
         if (folder.get("path") != str(self.path) or folder.get("markerName") != ".stfolder"
                 or folder.get("type") != "sendreceive" or folder.get("paused")
-                or {d["deviceID"] for d in folder["devices"]} != {engine.device_id, engine.record["peer"]["deviceID"]}
+                or {d["deviceID"] for d in folder["devices"]} != {engine.device_id, self.owner}
                 or self.path.is_symlink()):
             raise ValueError("Unexpected private folder catalog configuration.")
 
     def refresh(self):
         from engine import atomic_json, valid_name
         engine = self.engine
-        if not engine.record.get("catalog") or not engine.record.get("peer"):
+        if self.owner not in macs.approved_ids(engine.record):
             return
         self.configure()
-        pending = engine.record.get("catalogPending")
-        if pending:
-            self.apply(pending["request"])
         file = self.path / "mac.json"
         if not file.exists():
             return
         if file.is_symlink() or not file.is_file() or file.stat().st_size > 262144:
             raise ValueError("The folder request could not be verified.")
         value = json.loads(file.read_text())
-        if (isinstance(value, dict) and value.get("deviceID") != engine.record["peer"]["deviceID"]
+        if (isinstance(value, dict) and value.get("deviceID") != self.owner
                 and value.get("deviceID") in engine.record.get("revokedPeers", [])):
             return  # Retain the prior Mac's manifest, but never replay its requests.
         if (not isinstance(value, dict) or value.get("version") != 1
-                or value.get("deviceID") != engine.record["peer"]["deviceID"]
+                or value.get("deviceID") != self.owner
                 or not isinstance(value.get("requests"), list) or len(value["requests"]) > 256):
             raise ValueError("The folder request could not be verified.")
         replies = []
@@ -134,7 +174,10 @@ class Catalog:
                 reply["error"] = str(error)
             replies.append(reply)
         output = self.path / "umbrel.json"
-        response = {"version": 1, "deviceID": engine.device_id, "replies": replies, "features": ["remove"]}
+        # The shared folder list lets each Mac follow renames and removals made on another Mac.
+        response = {"version": 1, "deviceID": engine.device_id, "replies": replies, "features": ["remove", "follow"],
+                    "folders": [{"id": f["id"], "name": f["name"]} for f in engine.record["folders"]],
+                    "removed": engine.record.get("removedFolders", [])}
         if output.is_symlink() or (output.exists() and not output.is_file()):
             raise ValueError("The folder response could not be saved.")
         if not output.exists() or json.loads(output.read_text()) != response:
@@ -164,7 +207,7 @@ class Catalog:
                 allowed_paths.add(str(engine.source_root / metadata["name"]))
             if (folder.get("path") not in allowed_paths or folder.get("type") != "sendreceive"
                     or folder.get("markerName") != (metadata.get("marker", ".cache-source-" + metadata["id"]) if metadata else ".stfolder")
-                    or {d["deviceID"] for d in folder.get("devices", [])} != {engine.device_id, engine.record["peer"]["deviceID"]}):
+                    or {d["deviceID"] for d in folder.get("devices", [])} != {engine.device_id} | macs.approved_ids(engine.record)):
                 raise ValueError("The shared folder configuration changed.")
         elif metadata:
             raise ValueError("The shared folder configuration changed.")
@@ -204,9 +247,11 @@ class Catalog:
                 engine._save()
             if folder is None:
                 folder = engine.api("config/defaults/folder")
+                # Shared with every approved Mac, so a folder made on one Mac reaches the others.
                 folder.update(id=request["id"], markerName=".stfolder", type="sendreceive", paused=False,
-                              fsWatcherEnabled=True, devices=[{"deviceID": engine.device_id},
-                              {"deviceID": engine.record["peer"]["deviceID"]}], minDiskFree={"value": 1, "unit": "%"},
+                              fsWatcherEnabled=True, devices=[{"deviceID": d} for d in
+                              sorted({engine.device_id} | macs.approved_ids(engine.record))],
+                              minDiskFree={"value": 1, "unit": "%"},
                               versioning={"type": "simple", "params": {"keep": "5"}})
                 config["folders"].append(folder)
         folder.update(label=request["name"], path=str(destination))
@@ -217,15 +262,6 @@ class Catalog:
         metadata.update(name=request["name"], slot=engine.home_slot(request["name"]))
         engine.record.pop("catalogPending", None)
         engine._save()
-
-    def removed_root(self):
-        root = self.engine.source_root / REMOVED
-        if root.is_symlink() or (root.exists() and not root.is_dir()):
-            raise ValueError("Home/.cache-removed is not an ordinary folder.")
-        return root
-
-    def removed_path(self, pending):
-        return self.removed_root() / pending["removedName"]
 
     def remove(self, request):
         """Set aside a folder the user removed from Cache on the Mac.
@@ -244,7 +280,7 @@ class Catalog:
         if metadata["name"] != request["name"]:
             raise ValueError("This folder also changed on Umbrel, so it was kept there.")
         source = engine.source_root / metadata["name"]
-        peers = {engine.device_id, engine.record["peer"]["deviceID"]}
+        peers = {engine.device_id} | macs.approved_ids(engine.record)
         config = engine.api("config")
         folder = next((f for f in config["folders"] if f["id"] == request["id"]), None)
         if folder is not None and (folder.get("path") != str(source) or folder.get("type") != "sendreceive"
@@ -257,7 +293,7 @@ class Catalog:
                        "removedName": f'{metadata["name"]} {time.strftime("%Y-%m-%d %H.%M.%S")}'}
             engine.record["catalogPending"] = pending
             engine._save()
-        destination = self.removed_path(pending)
+        destination = removed_path(engine, pending)
         if destination.exists() or destination.is_symlink():
             if identity(destination) != pending["sourceIdentity"]:
                 raise ValueError("The removed folder could not be verified.")
@@ -270,5 +306,7 @@ class Catalog:
             config["folders"].remove(folder)
             engine.api("config", "PUT", config)
         engine.record["folders"].remove(metadata)
+        # Other Macs set their copies aside too; the newest 256 removals are enough.
+        engine.record["removedFolders"] = (engine.record.get("removedFolders", []) + [request["id"]])[-256:]
         engine.record.pop("catalogPending", None)
         engine._save()

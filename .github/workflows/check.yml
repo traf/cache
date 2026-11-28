@@ -37,6 +37,7 @@ jobs:
           python3 tests/pairing-lab.py
           python3 tests/catalog-lab.py
           python3 tests/connections-lab.py
+          python3 tests/macs-lab.py
           python3 tests/sync-lab.py
   companion:
     strategy:
@@ -57,6 +58,7 @@ jobs:
         run: |
           python3 tests/companion.py
           python3 tests/folder-catalog.py
+          python3 tests/macs.py
           python3 tests/delivery.py
           python3 tests/access.py
       - name: Build a local fixture image

@@ -92,11 +92,29 @@ Cache never guesses a replacement or resets pairing to bypass the check.
 
 ## Disconnect and recovery
 
-Open **Manage connection** in Umbrel to revoke a Mac. This removes its engine
-sharing permissions while retaining folders, indexes, markers, pause state,
-versions and files on both devices. A lost Mac keeps any copies it already has.
-**Reconnect this Mac** in Cache requests a new Umbrel approval; a replacement
-Mac must also be explicitly approved and select its downloads.
+Select **Remove** next to a Mac in Cache on Umbrel to revoke it. This removes its
+engine sharing permissions while retaining folders, indexes, markers, pause state,
+versions and files on every device; the other Macs keep syncing. A lost Mac keeps
+any copies it already has. **Reconnect this Mac** in Cache requests a new Umbrel
+approval; each new Mac is explicitly approved and selects its downloads.
+
+## Several Macs
+
+Up to 8 Macs can sync with one Umbrel. Each picks its own folders. Every shared
+folder reaches every Mac that selected it, through Umbrel; Macs never connect to
+each other. Each Mac has its own private request channel (`<install>-catalog-<id>`;
+a Mac from a single-Mac install keeps `<install>-catalog`).
+
+Changes made on one Mac follow to the others, like Dropbox:
+
+| On one Mac | On your other Macs |
+| --- | --- |
+| Add a folder to `~/Cache` | It appears and syncs, unless you turned it off there |
+| Rename a folder | The local folder is renamed; an existing name is never replaced |
+| Move a folder out of `~/Cache` | The local copy goes to the Trash, where it can be recovered |
+
+Each Mac journals a removal before changing its engine, so an interruption finishes
+on restart instead of stranding or re-adding the folder.
 
 Connection changes write a private journal before changing engine permissions.
 Interrupted changes resume with transfers paused, verify the before/after

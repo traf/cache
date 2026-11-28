@@ -1,15 +1,16 @@
 """A narrow UI adapter for Syncthing's version listing and restoration."""
+import macs
 
 
 def folders(engine):
-    if not engine.running or not engine.record or not engine.record.get("peer"):
+    if not engine.running or not engine.record or not macs.approved(engine.record):
         raise ValueError("Connect your Mac and start Syncthing first.")
     engine._check_grants()
     known = {folder["id"]: folder for folder in engine.record["folders"]}
     grants = engine.mounted()
     result = []
     for folder in engine.api("config/folders"):
-        if engine.record.get("catalog") and folder["id"] == f"cache-{engine.record['installationID']}-catalog":
+        if folder["id"] in macs.channels(engine.record):
             continue
         metadata = known.get(folder["id"])
         if metadata is None or folder["path"] != str(engine.folder_path(metadata)):

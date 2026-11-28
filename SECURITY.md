@@ -8,7 +8,7 @@ Cache is in development. It has not had an independent security audit and is not
 - Pairing requires one explicit approval. Umbrel and the Mac show the same code, so a forwarded link for someone else's device is recognizable, and the Mac names the Umbrel host it opens. The page returns the Mac's one-time secret with the approval through the local `cache://` link, so a website that never received the secret can't forge one. The secret works once, expires after five minutes and never reaches a server or persistent browser storage.
 - Syncthing encrypts device-to-device traffic. Administration is authenticated on literal loopback; redirects and HTTP proxies are disabled.
 - The companion runs without root, capabilities or Docker access. Its writable scope is app data, temporary storage and the Home folder granted in Umbrel.
-- The approved Mac can access the offered Home catalog. Mac selection controls downloads; it is not a server-side permission boundary against a compromised paired Mac.
+- Every approved Mac can access the offered Home catalog. Mac selection controls downloads; it is not a server-side permission boundary against a compromised approved Mac. Each Mac's folder requests travel in its own private channel.
 
 ## Privacy
 
@@ -22,7 +22,7 @@ Private state stays in `~/Library/Application Support/Cache/Sync` on the Mac and
 
 ## Limits
 
-One Mac per companion. **Manage connection** on Umbrel revokes the approved Mac through authenticated, same-origin consent. Revocation keeps files and history; it cannot erase copies already held by a lost Mac. Reapproval is explicit. Interrupted changes retain a private journal and stop sync when state is uncertain.
+Up to 8 Macs per Umbrel. **Remove** next to a Mac on Umbrel revokes it alone, through authenticated, same-origin consent; the others keep syncing. Revocation keeps files and history; it cannot erase copies already held by a lost Mac. Reapproval is explicit. Interrupted changes retain a private journal and stop sync when state is uncertain.
 
 A compromised Mac, Umbrel account or host OS is outside the transport boundary. Sync propagates deletions; version history is not a complete backup. Only the latest published release will receive security fixes during initial development.
 

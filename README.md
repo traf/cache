@@ -47,7 +47,7 @@ macOS 14+ on Apple silicon, macOS 26+ on Intel, umbrelOS 2.0+.
 | Move a folder out of `~/Cache` | Set aside in `Home/.cache-removed` |
 | Deselect a folder | Paused, both copies kept |
 
-Nothing syncs until you start, and Cache never deletes a folder on its own. Still, keep a real backup: deletes sync too.
+Connect up to 8 Macs; changes on one reach the others. Nothing syncs until you start, and Cache never deletes a folder on its own. Still, keep a real backup: deletes sync too.
 
 <br>
 

@@ -14,6 +14,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'src/umbrel'))
+import macs
 from engine import Engine
 spec = importlib.util.spec_from_file_location('companion', ROOT / 'src/umbrel/server.py')
 module = importlib.util.module_from_spec(spec)
@@ -76,7 +77,7 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(response.headers['Cache-Control'], 'no-store')
             self.assertNotIn(self.engine.key.encode(), body)
             self.assertEqual(json.loads(body)['engine'], 'notStarted')
-            self.assertEqual(set(json.loads(body)), {'engine', 'deviceID', 'pairedDevice', 'problem', 'csrf'})
+            self.assertEqual(set(json.loads(body)), {'engine', 'deviceID', 'macs', 'problem', 'csrf'})
 
     def test_no_engine_proxy_or_path_traversal(self):
         for route in ['/rest/system/status', '/../server.py', '/api/connect']:
@@ -111,9 +112,9 @@ class CompanionTests(unittest.TestCase):
         self.engine.revoke.assert_called_once_with(PEER_ID, 'revoke')
 
     def test_stale_revocation_cannot_disconnect_a_different_peer(self):
-        self.engine.record = {'peer': {'deviceID': OWN_ID, 'name': 'Other Mac'}}
+        self.engine.record = {'peers': [{'deviceID': OWN_ID, 'name': 'Other Mac'}]}
         self.denied(400, '/api/revoke', body={'deviceID': PEER_ID, 'consent': 'revoke'}, csrf=self.server.csrf)
-        self.assertEqual(self.engine.record['peer']['deviceID'], OWN_ID)
+        self.assertEqual(self.engine.record['peers'][0]['deviceID'], OWN_ID)
 
     def test_old_handoff_endpoint_is_removed(self):
         self.denied(404, '/api/handoff', body={'deviceID': PEER_ID}, csrf=self.server.csrf)
@@ -125,7 +126,7 @@ class CompanionTests(unittest.TestCase):
             self.assertEqual(set(value), {'offer'})
             self.assertEqual(value['offer']['macDeviceID'], PEER_ID)
         self.engine.pair.assert_called_once_with(PEER_ID, 'My Mac', {}, 'yes', home_catalog=True)
-        self.engine.export.assert_called_once_with()
+        self.engine.export.assert_called_once_with(PEER_ID)
 
     def test_failed_approval_never_exports_an_offer(self):
         self.engine.pair.side_effect = ValueError('Already paired with another Mac')
@@ -226,7 +227,7 @@ class GrantTests(unittest.TestCase):
         self.engine.child = Child()
         self.engine.device_id = OWN_ID
         self.engine.record = {'version': 1, 'deviceID': OWN_ID, 'installationID': '64a782d5-9531-43d7-a1ae-5337fdc164e2',
-                              'peer': None, 'folders': []}
+                              'peers': [], 'folders': []}
         self.written = None
         self.engine.api = self.api
 
@@ -264,7 +265,7 @@ class GrantTests(unittest.TestCase):
     def test_pairing_without_sources_then_adding_preserves_peer(self):
         self.pair({})
         self.assertEqual(self.written['folders'], [])
-        self.assertEqual(self.engine.record['peer']['deviceID'], PEER_ID)
+        self.assertEqual(self.engine.record['peers'][0]['deviceID'], PEER_ID)
         self.pair({'1': 'Documents'})
         self.assertEqual(len(self.engine.record['folders']), 1)
         self.pair({})
@@ -287,7 +288,7 @@ class GrantTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'read and write access'):
                 self.pair()
         self.assertIsNone(self.written)
-        self.assertIsNone(self.engine.record['peer'])
+        self.assertEqual(self.engine.record['peers'], [])
         self.assertEqual(self.engine.record['folders'], [])
         self.assertFalse((self.source / '.stfolder').exists())
         self.assertEqual((self.source / 'keep.txt').read_text(), 'must survive')
@@ -400,7 +401,8 @@ class HomeCatalogTests(unittest.TestCase):
         self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
         self.assertEqual({f['name'] for f in self.engine.record['folders']},
                          {'Documents', 'Photos', 'Videos', 'Downloads', 'Music', 'Projects'})
-        self.assertEqual({f['path'] for f in self.written['folders']}, {str(v['path']) for v in before.values()} | {str(self.engine.data / 'catalog')})
+        [channel] = self.engine.record['catalogs']  # This Mac's own private request channel.
+        self.assertEqual({f['path'] for f in self.written['folders']}, {str(v['path']) for v in before.values()} | {str(macs.channel_path(self.engine.data, channel))})
         (self.source / 'Archive').mkdir()
         after = self.engine.mounted()
         self.assertTrue(set(before).issubset(after))
@@ -420,11 +422,11 @@ class HomeCatalogTests(unittest.TestCase):
     def test_handoff_does_not_wait_for_hashing_all_home_folders(self):
         self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
         self.engine.api = Mock(return_value={'state': 'scanning', 'globalBytes': 12})
-        offer = self.engine.export()
+        offer = self.engine.export(PEER_ID)
         self.assertEqual(len(offer['folders']), 6)
         self.assertTrue(all(folder['bytes'] is None for folder in offer['folders']))
         self.engine.api = Mock(return_value={'state': 'idle', 'globalBytes': 123})
-        self.assertTrue(all(folder['bytes'] == 123 for folder in self.engine.export()['folders']))
+        self.assertTrue(all(folder['bytes'] == 123 for folder in self.engine.export(PEER_ID)['folders']))
 
     def test_browser_status_does_not_duplicate_sync_monitoring(self):
         self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
@@ -510,7 +512,7 @@ class HomeCatalogTests(unittest.TestCase):
         (self.source / 'Archive').mkdir()
         self.engine.refresh_home()
         self.assertEqual(len(self.engine.record['folders']), 7)
-        self.assertEqual(self.engine.record['peer']['deviceID'], PEER_ID)
+        self.assertEqual(self.engine.record['peers'][0]['deviceID'], PEER_ID)
 
     def test_empty_home_approval_discovers_first_folder(self):
         for path in self.source.iterdir():

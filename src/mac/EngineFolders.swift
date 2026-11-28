@@ -19,6 +19,7 @@ extension EngineSession {
         var saved = false
         record.folderIdentities = record.folderIdentities ?? [:]
         record.folderRequests = record.folderRequests ?? [:]
+        if includeCatalog, try followOtherMacs(&folders) { changed = true }
         let removing = self.removing
         var missing: [PairingOffer.Folder] = []
         // Record identities even before the companion supports the catalog. This
@@ -81,6 +82,7 @@ extension EngineSession {
                 try persist()
             } catch { _ = await stop(); throw error }
         } else if saved { try persist() }
+        try finishTrashing()
         guard includeCatalog, let catalogID = offer?.catalogID else { return changed }
         guard try await configureCatalog(id: catalogID) else { return changed }
         let replyError = try await acceptFolderReplies()
@@ -103,6 +105,8 @@ extension EngineSession {
                 // new folder. Its stored directory identity still belongs to it.
                 let anchor = try FolderCatalog.Identity.read(path)
                 if record.folderIdentities?.values.contains(where: { $0.matches(anchor) }) == true { continue }
+                // A copy on its way to the Trash is not a new folder.
+                if record.trashing?.values.contains(where: { $0.matches(anchor) }) == true { continue }
                 guard (record.folderRequests?.count ?? 0) < 256 else { throw SetupError.unsafeConfiguration }
                 let id = prefix + "local-" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
                 record.folderRequests?[id] = FolderCatalog.Request(id: id, name: path.lastPathComponent, previousName: nil)
@@ -116,6 +120,62 @@ extension EngineSession {
                                 to: catalogDirectory.appendingPathComponent("mac.json"))
         if let replyError { throw FolderChangeError(message: replyError) }
         return changed || initial != offer
+    }
+
+    /// Follow renames and removals made on another Mac, as Umbrel reports them.
+    ///
+    /// This Mac's own requests in flight win. A rename moves the local folder within
+    /// ~/Cache and never replaces anything already there. A removal stops syncing and
+    /// records the copy for the Trash; finishTrashing moves it once the engine has let go.
+    private func followOtherMacs(_ folders: inout [[String: Any]]) throws -> Bool {
+        guard let response = try umbrelResponse(), let shared = response.folders else { return false }
+        let mine = Set(record.folderRequests?.keys.map { $0 } ?? [])
+        var changed = false
+        for id in Set(response.removed ?? []) where !mine.contains(id) && record.trashing?[id] == nil {
+            guard offer?.folders.contains(where: { $0.id == id }) == true else { continue }
+            if record.retained.contains(id) {
+                // Without a saved identity this Mac can't be sure which folder it is; leave it alone.
+                guard let anchor = record.folderIdentities?[id] else { continue }
+                // Journal first: restore skips this folder and finishTrashing completes it.
+                record.trashing = (record.trashing ?? [:]).merging([id: anchor]) { $1 }
+                record.selected.remove(id)
+                try persist()
+                folders.removeAll { $0["id"] as? String == id }
+            } else {
+                record.offer = try offer?.removing(id)
+                try persist()
+            }
+            changed = true
+        }
+        for folder in shared where !mine.contains(folder.id) {
+            guard let metadata = offer?.folders.first(where: { $0.id == folder.id }), metadata.name != folder.name,
+                  PairingOffer.validFolderName(folder.name) else { continue }
+            if record.retained.contains(folder.id), let index = folders.firstIndex(where: { $0["id"] as? String == folder.id }) {
+                let path = try resolvedFolder(metadata, marker: folders[index]["markerName"] as? String ?? ".stfolder")
+                let destination = localRoot.appendingPathComponent(folder.name, isDirectory: true)
+                guard renamex_np(path.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+                    throw FolderChangeError(message: "\(metadata.name) was renamed to \(folder.name) on another Mac, but ~/Cache already has a \(folder.name). Nothing was moved.")
+                }
+                folders[index]["path"] = destination.path
+                folders[index]["label"] = folder.name
+            }
+            record.offer = try offer?.replacing(.init(id: folder.id, name: folder.name, bytes: metadata.bytes))
+            changed = true
+        }
+        return changed
+    }
+
+    /// Move copies of folders another Mac removed into the Trash, where they can be recovered.
+    private func finishTrashing() throws {
+        for (id, anchor) in record.trashing ?? [:] {
+            let path = try FolderCatalog.directories(in: localRoot).first { (try? FolderCatalog.Identity.read($0)).map(anchor.matches) == true }
+            if let path { try FileManager.default.trashItem(at: path, resultingItemURL: nil) }
+            record.retained.remove(id)
+            record.folderIdentities?.removeValue(forKey: id)
+            record.offer = try offer?.removing(id)
+            record.trashing?.removeValue(forKey: id)
+            try persist()
+        }
     }
 
     /// Stop syncing a folder the user moved or deleted out of ~/Cache.

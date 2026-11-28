@@ -23,7 +23,6 @@ PAGES = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/recovery.js": ("recovery.js", "text/javascript"),
-    "/connection.js": ("connection.js", "text/javascript"),
     "/icon.png": ("icon.png", "image/png"),
 }
 
@@ -132,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.server.engine.running:
                     self.server.engine.enable("yes")
                 self.server.engine.pair_home(device_id, name, "yes")
-                offer = self.server.engine.export()
+                offer = self.server.engine.export(device_id)
             self.reply(200, json.dumps({"offer": offer}).encode(), "application/json")
         except ValueError as error:
             self.reply(400, json.dumps({"error": str(error)}).encode(), "application/json")

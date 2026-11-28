@@ -14,7 +14,7 @@ Finder owns installation. A distribution copy outside `/Applications` or `~/Appl
 | `~/Library/Application Support/Cache/Sync` | Private identity, configuration, indexes and recovery |
 | `~/Cache` | Users' files and existing markers |
 
-Replacing or removing the app never resets the other two locations. Revoke a lost Mac through **Manage connection** on Umbrel; uninstalling alone does not revoke access.
+Replacing or removing the app never resets the other two locations. Remove a lost Mac from the Macs list on Umbrel; uninstalling alone does not revoke access.
 
 ## Compatibility
 

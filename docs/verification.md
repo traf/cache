@@ -9,6 +9,7 @@ Use disposable folders and identities. Never substitute an existing sync directo
 | `swift test` | State, pairing, folder safety, ignores and catalog rules |
 | `python3 tests/companion.py` | Gateway trust, HTTP and HTTPS origins, approval and recovery |
 | `python3 tests/folder-catalog.py` | Folder requests, collisions and interrupted operations |
+| `python3 tests/macs.py` | Several Macs: sharing, private channels and single-Mac upgrades |
 | `node tests/browser-handoff.cjs` | Browser handoff and recovery routing; no UI automation |
 | `python3 tests/commands.py` | CLI dispatch, engine verification and update selection |
 | `python3 tests/package-mac.py` | Bundle allowlist, architecture/OS requirements, staging and interrupted packaging preservation |
@@ -26,6 +27,7 @@ CACHE_RUN_SETUP_LAB=1 swift test --filter 'SetupEngineTests|SessionRestartTests'
 python3 tests/pairing-lab.py
 python3 tests/catalog-lab.py
 python3 tests/connections-lab.py
+python3 tests/macs-lab.py
 python3 tests/sync-lab.py
 ```
 

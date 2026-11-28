@@ -19,6 +19,10 @@ final class EngineSession {
         /// The ~/Cache directory folders were synced in. A folder only counts as
         /// removed by the user while this exact directory is still in place.
         var rootIdentity: FolderCatalog.Identity?
+        /// Local copies of folders another Mac removed, on their way to the Trash.
+        var trashing: [String: FolderCatalog.Identity]?
+        /// Folders made on another Mac that the user chose not to sync here.
+        var declined: Set<String>?
     }
     private struct Provenance: Decodable { let binarySHA256: String }
 
@@ -40,8 +44,12 @@ final class EngineSession {
     var offer: PairingOffer? { record.offer }
     var selected: Set<String> { record.selected }
     var hasChosenFolders: Bool { record.selectionConfirmed ?? !record.retained.isEmpty }
-    /// Folders the user removed from Cache, waiting for Umbrel to set its copy aside.
-    var removing: Set<String> { Set(record.folderRequests?.values.filter { $0.remove == true }.map(\.id) ?? []) }
+    /// Folders leaving this Mac: removed here and waiting for Umbrel, or removed on
+    /// another Mac and waiting for the Trash. Restore and reconcile skip them.
+    var removing: Set<String> {
+        let requested = record.folderRequests?.values.filter { $0.remove == true }.map(\.id) ?? []
+        return Set(requested).union(record.trashing.map { Array($0.keys) } ?? [])
+    }
     // Older releases could pair before any folders were offered. An empty saved
     // offer from those releases is not evidence that Umbrel Home is empty.
     var needsFolderRefresh: Bool { offer?.folders.isEmpty == true && record.catalogLoaded != true }
@@ -181,6 +189,21 @@ final class EngineSession {
             catch { record.offer = current; throw error }
         }
         try await reconcileLocalFolders()
+        try await adoptFoldersFromOtherMacs()
+    }
+
+    /// Folders created in ~/Cache on another Mac sync here too, like Dropbox, unless
+    /// the user turned one off here. Umbrel-only folders still wait for the picker.
+    /// A name already taken in ~/Cache is left for the picker; nothing is merged.
+    private func adoptFoldersFromOtherMacs() async throws {
+        guard hasChosenFolders, let offer else { return }
+        let incoming = offer.folders.filter { folder in
+            folder.id.contains("-local-") && !record.selected.contains(folder.id) && !record.retained.contains(folder.id)
+                && record.declined?.contains(folder.id) != true && record.folderRequests?[folder.id] == nil
+                && (try? FileManager.default.attributesOfItem(atPath: localRoot.appendingPathComponent(folder.name).path)) == nil
+        }
+        guard !incoming.isEmpty else { return }
+        try await apply(record.selected.union(incoming.map(\.id)))
     }
 
     func apply(_ selection: Set<String>) async throws {
@@ -257,6 +280,7 @@ final class EngineSession {
         config["folders"] = next
         do {
             try await write("config", method: "PUT", object: config)
+            record.declined = (record.declined ?? []).union(record.selected.subtracting(selection)).subtracting(selection)
             record.selected = selection
             record.retained.formUnion(selection)
             record.selectionConfirmed = true

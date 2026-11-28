@@ -1,28 +1,40 @@
+// Cache on Umbrel: approve Macs, see what's shared, recover files.
 const element = id => document.getElementById(id);
 const recoveryPage = location.pathname === '/recover' || location.hash === '#recover';
-const connectionPage = location.pathname === '/connection';
 const parameters = new URLSearchParams(location.hash.slice(1));
 const secret = parameters.get('secret') || '';
 const deviceID = parameters.get('deviceID') || '';
-const name = (parameters.get('name') || 'My Mac').slice(0, 60);
+const name = (parameters.get('name') || 'Mac').slice(0, 60);
 const supported = parameters.get('handoff') === '3';
 const managingFolders = parameters.get('mode') === 'folders';
 const pending = /^[a-f0-9]{64}$/.test(secret) && /^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$/.test(deviceID);
 // The handoff secret never goes to the server, referrer, or persistent storage.
-history.replaceState(null, '', recoveryPage && !pending ? '/recover' : location.pathname);
+history.replaceState(null, '', recoveryPage && !pending ? '/recover' : '/');
 let csrf = '', busy = false, issued = false;
 const expires = Math.min(Number(parameters.get('expires')) || 0, Date.now() + 300000);
+const pages = ['loading', 'start', 'pair', 'handoff-panel', 'home', 'recovery'];
+const expired = 'This request expired. Open Cache on your Mac and try again.';
+
+function show(page) { for (const id of pages) element(id).hidden = id !== page; }
+function title(text) { element('page-title').textContent = text; }
 function failure(message = '') { element('error').textContent = message; element('error').hidden = !message; }
 async function request(path, body) {
   const response = await fetch(path, body ? {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Cache-CSRF': csrf}, body: JSON.stringify(body)} : {cache: 'no-store'});
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Could not connect. Reload Cache and try again.');
+  if (!response.ok) throw new Error(data.error || 'Couldn’t reach Cache. Reload and try again.');
   return data;
 }
 function buttons() { element('pair-button').disabled = busy || issued || !supported || Date.now() >= expires; }
+function row(text, ...extra) {
+  const item = document.createElement('li');
+  const label = document.createElement('span'); label.textContent = text; label.title = text;
+  item.append(label, ...extra);
+  return item;
+}
+
 async function handoff(offer) {
   if (issued) return;
-  if (Date.now() >= expires) throw new Error('This request expired. Reopen Umbrel from Cache on your Mac.');
+  if (Date.now() >= expires) throw new Error(expired);
   // Return the Mac's one-time secret with the offer. Only this page received the
   // secret, so the Mac can tell this approval from a forged link. It works over
   // Umbrel's plain HTTP, where browsers withhold their crypto APIs.
@@ -31,29 +43,24 @@ async function handoff(offer) {
   url.searchParams.set('secret', secret);
   url.searchParams.set('offer', btoa(String.fromCharCode(...json)));
   element('return').href = url.href;
-  element('page-title').textContent = managingFolders ? 'Folders ready' : 'Mac approved';
-  element('handoff-panel').hidden = false;
-  element('pair').hidden = true; element('paired').hidden = true;
+  show('handoff-panel');
   issued = true;
   failure();
   // Browsers may ask before opening an installed app. Keep a link as a fallback.
   location.assign(url.href);
 }
+
 async function refresh() {
   const state = await request('/api/status'); csrf = state.csrf;
-  element('loading').hidden = true;
-  if (state.pairedDevice) element('page-title').textContent = 'Cache';
   failure(state.problem || '');
-  if (state.problem && state.engine !== 'running') return;
-  if (connectionPage) { showConnection(state); return; }
   if (state.macDownloadURL) {
     element('download-mac').href = state.macDownloadURL;
     element('download-mac').hidden = false;
   }
+  if (state.problem && state.engine !== 'running') { show(null); return; }
   if (recoveryPage && !pending && state.engine === 'running') {
-    for (const id of ['start', 'pair', 'paired']) element(id).hidden = true;
-    element('recovery').hidden = false;
-    element('page-title').textContent = 'Recover files';
+    show('recovery');
+    title('Recover files');
     document.title = 'Recover files · Cache';
     element('page-back').hidden = false;
     element('page-icon').hidden = true;
@@ -61,45 +68,55 @@ async function refresh() {
     await loadRecovery();
     return;
   }
-  element('start').hidden = pending || !!state.pairedDevice;
-  if (pending && (!supported || Date.now() >= expires)) {
-    element('pair').hidden = true;
-    failure(!supported ? 'Update Cache on your Mac, then reopen Umbrel.' : 'This request expired. Reopen Umbrel from Cache on your Mac.');
+  if (pending) {
+    if (!supported || Date.now() >= expires) { show(null); failure(!supported ? 'Update Cache on your Mac, then try again.' : expired); return; }
+    show('pair');
+    element('pair-name').textContent = name;
+    element('pair-code').textContent = deviceID.slice(0, 7);
+    // A Mac refreshing its folder list was already approved; no code to check.
+    element('pair-code-row').hidden = element('pair-note').hidden = managingFolders;
+    element('pair-verb').textContent = managingFolders ? 'Send your folder list to' : 'Allow';
+    element('pair-suffix').textContent = managingFolders ? '?' : ' to sync your Home folders?';
+    element('pair-button').textContent = managingFolders ? 'Send' : 'Allow';
+    buttons();
     return;
   }
-  const ownPeer = state.pairedDevice?.deviceID === deviceID;
-  element('pair').hidden = !pending || (!!state.pairedDevice && !ownPeer);
-  element('pair-button').textContent = managingFolders ? 'Refresh folders' : 'Allow this Mac';
-  element('pair-description').textContent = managingFolders ? 'Update the Home folder list on your Mac.' : `Connect ${name} to your Home folders.`;
-  // Only the user's own Mac shows this code; a forwarded link shows another one.
-  element('pair-note').textContent = managingFolders ? 'Choose what to sync in Cache on your Mac. No files download yet.'
-    : `Allow only if Cache on your Mac shows code ${deviceID.slice(0, 7)}. No files download yet.`;
-  element('paired').hidden = !state.pairedDevice || recoveryPage || (pending && ownPeer);
-  element('recovery').hidden = !state.pairedDevice || pending || !recoveryPage;
-  element('page-title').textContent = managingFolders ? 'Refresh folders' : 'Connect your Mac';
-  if (state.pairedDevice) {
-    element('paired-name').textContent = `Paired with ${state.pairedDevice.name}`;
-    if (!pending || !ownPeer) element('page-title').textContent = 'Cache';
-    if (pending && !ownPeer) failure('This Umbrel is already connected to another Mac.');
-    if (!pending) await loadSharedFolders();
-  }
-  buttons();
+  if (!state.macs.length) { show('start'); return; }
+  show('home');
+  renderMacs(state.macs);
+  await loadSharedFolders();
 }
+
+function renderMacs(macs) {
+  element('mac-list').replaceChildren(...macs.map(mac => {
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'inline'; remove.textContent = 'Remove';
+    remove.addEventListener('click', () => removeMac(mac, remove));
+    return row(mac.name, remove);
+  }));
+}
+
+async function removeMac(mac, button) {
+  if (busy || !confirm(`Remove ${mac.name}? It stops syncing. Its files stay on the Mac.`)) return;
+  busy = true; button.disabled = true; failure();
+  try {
+    await request('/api/revoke', {deviceID: mac.deviceID, consent: 'revoke'});
+    await refresh();
+  } catch (error) { failure(error.message); }
+  finally { busy = false; button.disabled = false; }
+}
+
 async function loadSharedFolders() {
   try {
     const folders = await request('/api/recovery/folders');
     const rows = folders.sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})).map(folder => {
-      const row = document.createElement('li');
-      const name = document.createElement('span'); name.textContent = folder.name; name.title = folder.name;
-      row.append(name);
-      if (folder.paused) {
-        const state = document.createElement('small'); state.textContent = 'Paused on Umbrel'; row.append(state);
-      }
-      return row;
+      if (!folder.paused) return row(folder.name);
+      const state = document.createElement('small'); state.textContent = 'Paused';
+      return row(folder.name, state);
     });
-    element('shared-folders').replaceChildren(...rows);
-    element('shared-folders').hidden = !rows.length;
-    element('folders-message').textContent = rows.length ? '' : 'No shared folders yet.';
+    element('folder-list').replaceChildren(...rows);
+    element('folder-list').hidden = !rows.length;
+    element('folders-message').textContent = rows.length ? '' : 'None yet.';
   } catch (error) {
     element('folders-message').textContent = error.message;
   }
@@ -107,7 +124,7 @@ async function loadSharedFolders() {
 
 element('pair-form').addEventListener('submit', async event => {
   event.preventDefault(); if (busy || issued || !pending || !supported) return;
-  if (Date.now() >= expires) { buttons(); failure('This request expired. Reopen Umbrel from Cache on your Mac.'); return; }
+  if (Date.now() >= expires) { buttons(); failure(expired); return; }
   busy = true; buttons(); failure();
   try {
     const {offer} = await request('/api/connect', {deviceID, name, consent: 'yes'});
@@ -117,12 +134,5 @@ element('pair-form').addEventListener('submit', async event => {
 });
 const connectURL = new URL('cache://connect'); connectURL.searchParams.set('host', location.hostname);
 element('open-mac').href = connectURL.href;
-element('manage-mac').href = connectURL.href;
-// Navigate to Umbrel's own UI; never expose or proxy its backup API.
-const dashboardURL = new URL(location.origin);
-dashboardURL.port = '';
-// Umbrel's .local dashboard defaults to HTTP; this pairing page stays on HTTPS.
-if (dashboardURL.hostname.toLowerCase().endsWith('.local')) dashboardURL.protocol = 'http:';
-element('backup-settings').href = new URL('/settings/backups/configure', dashboardURL).href;
 // Wait for both deferred scripts before opening the recovery screen.
 window.addEventListener('DOMContentLoaded', () => refresh().catch(error => failure(error.message)), {once: true});

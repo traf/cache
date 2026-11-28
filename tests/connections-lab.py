@@ -14,6 +14,7 @@ spec = importlib.util.spec_from_file_location('pairing_lab', ROOT / 'tests/pairi
 pairing = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pairing)
 lab = pairing.lab
+macs = pairing.macs
 
 
 def files(root):
@@ -59,12 +60,12 @@ def run():
             assert not engine.running and not (engine.data / 'connection.json').exists()
             assert files(sources) == original
             engine.restore()
-            assert engine.running and engine.record['peer']['deviceID'] == mac.id
+            assert engine.running and macs.approved_ids(engine.record) == {mac.id}
             assert files(sources) == original
             print('PASS failed journal creation changes no files or grants; restart retains the prior connection', flush=True)
 
             engine.revoke(mac.id, 'revoke')
-            assert engine.record['peer'] is None
+            assert not macs.approved(engine.record)
             assert mac.id not in {d['deviceID'] for d in engine.api('config')['devices']}
             lab.wait_for('old connection closed', lambda: not mac.api('system/connections')['connections'].get(engine.device_id, {}).get('connected'))
             assert files(sources) == original
@@ -72,12 +73,12 @@ def run():
             assert next(f for f in engine.api('config')['folders'] if f['id'] == folder_id)['paused']
             assert len(list((engine.data / 'recovery').glob('connection-*.json'))) == 1
             engine.stop(); engine.restore()
-            assert engine.running and engine.record['peer'] is None
+            assert engine.running and not macs.approved(engine.record)
             print('PASS revoke and restart retain files, markers, versions, folder IDs and pause state', flush=True)
 
             # Re-pair an existing Mac without changing its identity or server folder IDs.
             engine.pair_home(mac.id, 'First Mac', 'yes')
-            assert engine.record['peer']['deviceID'] == mac.id
+            assert macs.approved_ids(engine.record) == {mac.id}
             lab.wait_for('reapproved original peer', lambda: mac.api('system/connections')['connections'][engine.device_id]['connected'])
             assert files(sources) == original
             print('PASS explicit reapproval restores the original peer without recreating folders', flush=True)
@@ -90,7 +91,7 @@ def run():
             assert not engine.running and (engine.data / 'connection.json').exists()
             assert files(sources) == original
             engine.restore()
-            assert engine.running and engine.record['peer'] is None, engine.problem
+            assert engine.running and not macs.approved(engine.record), engine.problem
             assert not (engine.data / 'connection.json').exists()
             assert files(sources) == original
             print('PASS disk-full state write stops sync; paused restart completes the recorded revocation', flush=True)
@@ -101,21 +102,23 @@ def run():
             replacement.config.write(replacement.home / 'config.xml')
             replacement.start()
             engine.pair_home(replacement.id, 'Replacement Mac', 'yes')
-            assert engine.record['peer']['deviceID'] == replacement.id
+            assert macs.approved_ids(engine.record) == {replacement.id}
             assert mac.id not in {d['deviceID'] for d in engine.api('config')['devices']}
-            assert {f['id'] for f in engine.api('config')['folders']} == folder_ids
+            # The replacement gets its own private channel; the old Mac's stays, unshared.
+            assert {f['id'] for f in engine.api('config')['folders']} == folder_ids | {macs.new_channel(engine.record, replacement.id)}
             assert next(f for f in engine.api('config')['folders'] if f['id'] == folder_id)['paused']
             assert files(sources) == original
             assert all((engine.home / name).read_bytes() == data for name, data in identity.items())
             # Stale requests from the revoked Mac are retained but never replayed.
-            manifest = engine.data / 'catalog/mac.json'
+            old_channel = next(i for i, owner in macs.channels(engine.record).items() if owner == mac.id)
+            manifest = macs.channel_path(engine.data, old_channel) / 'mac.json'
             manifest.write_text(json.dumps({'version': 1, 'deviceID': mac.id, 'requests': [{'invalid': 'old request'}]}))
             stale = manifest.read_bytes()
             engine.refresh_folder_requests()
             assert engine.running and manifest.read_bytes() == stale
             assert files(sources) == original
             engine.stop(); engine.restore()
-            assert engine.running and engine.record['peer']['deviceID'] == replacement.id, engine.problem
+            assert engine.running and macs.approved_ids(engine.record) == {replacement.id}, engine.problem
             assert files(sources) == original
             print('PASS replacement Mac keeps server identity, roots and versions; old requests cannot replay', flush=True)
         finally:

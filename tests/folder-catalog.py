@@ -31,7 +31,7 @@ class FolderCatalogTests(unittest.TestCase):
                               "peer": {"deviceID": PEER, "name": "Mac"}, "folders": []}
         self.config = {"folders": []}
         self.engine.api = self.api
-        self.catalog = Catalog(self.engine)
+        self.catalog = Catalog.for_mac(self.engine, PEER)
         # macOS fixtures use a checked move; production uses Linux's atomic
         # no-replace rename. Never substitute this helper in the companion.
         self.mover = patch("catalog.move", self.move)
@@ -139,6 +139,17 @@ class FolderCatalogTests(unittest.TestCase):
         self.assertNotIn("catalogPending", self.engine.record)
         self.assertNotIn(".cache-removed", {v["path"].name for v in self.engine.mounted().values()})
 
+    def test_every_mac_hears_about_removals_and_current_names(self):
+        removal = self.shared()
+        self.catalog.apply(removal)
+        self.catalog.configure()
+        (self.catalog.path / "mac.json").write_text(json.dumps({"version": 1, "deviceID": PEER, "requests": []}))
+        self.catalog.refresh()
+        response = json.loads((self.catalog.path / "umbrel.json").read_text())
+        self.assertEqual(response["removed"], [removal["id"]])
+        self.assertEqual(response["folders"], [])
+        self.assertIn("follow", response["features"])
+
     def test_interrupted_removal_resumes_without_losing_files(self):
         request = self.shared()
         original = self.engine.api
@@ -193,7 +204,8 @@ class FolderCatalogTests(unittest.TestCase):
     def test_catalog_is_private_and_peer_scoped(self):
         self.catalog.configure()
         folder = self.config["folders"][0]
-        self.assertEqual(folder["path"], str(self.engine.data / "catalog"))
+        self.assertEqual(folder["path"], str(self.catalog.path))
+        self.assertEqual(self.catalog.path.parent, self.engine.data)
         self.assertEqual({d["deviceID"] for d in folder["devices"]}, {OWN, PEER})
         self.assertEqual((self.catalog.path / ".stignore").read_text(), "!/mac.json\n!/umbrel.json\n*\n")
         (self.catalog.path / "mac.json").write_text(json.dumps({"version": 1, "deviceID": OWN, "requests": []}))

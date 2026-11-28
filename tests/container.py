@@ -59,14 +59,14 @@ def request(path,body=None,csrf=None):
                 raise last
             assert wait_ready() == 'notStarted'
             inside('''assert os.getuid()==1000
-assert request('/api/status')['pairedDevice'] is None
+assert request('/api/status')['macs'] == []
 try:
  http.open(base+'/api/status')
  raise AssertionError('setup accepted without the Umbrel gateway headers')
 except urllib.error.HTTPError as error:
  assert error.code==400 and not error.headers.get('WWW-Authenticate')
 plain=dict(headers,**{'X-Forwarded-Proto':'http'})
-assert json.loads(http.open(urllib.request.Request(base+'/api/status',headers=plain)).read())['pairedDevice'] is None
+assert json.loads(http.open(urllib.request.Request(base+'/api/status',headers=plain)).read())['macs'] == []
 state=request('/api/status')
 import subprocess,xml.etree.ElementTree as ET,tempfile
 with tempfile.TemporaryDirectory() as peer:
@@ -111,15 +111,15 @@ assert Path('/umbrel-home/Fixture/keep.txt').read_text()=='source survives'
             first = inside("print(request('/api/status')['deviceID'])")
             inside('''from pathlib import Path
 state=request('/api/status')
-peer=state['pairedDevice']['deviceID']
+peer=state['macs'][0]['deviceID']
 assert request('/api/revoke',{'deviceID':peer,'consent':'revoke'},state['csrf'])=={'revoked':True}
-assert request('/api/status')['pairedDevice'] is None
+assert request('/api/status')['macs'] == []
 assert Path('/umbrel-home/Fixture/keep.txt').read_text()=='source survives'
 ''')
             docker('restart', '--time', '30', name)
             assert wait_ready() == 'running'
             assert inside("print(request('/api/status')['deviceID'])") == first
-            assert inside("print(request('/api/status')['pairedDevice'] is None)") == 'True'
+            assert inside("print(request('/api/status')['macs'] == [])") == 'True'
             print('PASS', platform, 'authenticated revocation survives restart without resetting identity or files', flush=True)
             docker('stop', '--time', '30', name)
             docker('rm', name)

@@ -3,8 +3,9 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
-from catalog import Catalog, identity as folder_identity
+from catalog import Catalog, identity as folder_identity, removed_path
 import connections
+import macs
 import re
 import secrets
 import subprocess
@@ -132,8 +133,7 @@ class Engine:
                     return
                 self._audit()
                 self._start()
-                if self.record.get("catalog"):
-                    Catalog(self).refresh()
+                Catalog.refresh_all(self)
             except FolderAccessError as error:
                 self.stop()
                 self.problem = f"{error} Sync is stopped; existing files remain in place."
@@ -177,73 +177,102 @@ class Engine:
                 ET.SubElement(options, "listenAddress").text = address
             tree.write(self.home / "config.xml")
             (self.home / "config.xml").chmod(0o600)
-            self.record = {"version": 1, "deviceID": self.device_id, "installationID": str(uuid.uuid4()), "peer": None, "folders": []}
+            self.record = {"version": 1, "deviceID": self.device_id, "installationID": str(uuid.uuid4()), "peers": [], "folders": []}
             self._save()
             self._read_identity()
             self._start()
 
     def pair(self, device_id, device_name, selected, consent, *, home_catalog=False):
+        """Approve a Mac (if it's new) and share the selected folders with every approved Mac."""
         with self.lock:
             if consent != "yes" or not DEVICE_ID.fullmatch(device_id) or not valid_name(device_name):
                 raise ValueError("Confirm the full Mac device ID, a short device name and two-way sync.")
-            if not self.running or self.record is None or device_id == self.device_id or (self.record["peer"] and self.record["peer"]["deviceID"] != device_id):
-                raise ValueError("Cache is already connected to another Mac, or is not ready yet.")
+            if not self.running or self.record is None or device_id == self.device_id:
+                raise ValueError("Cache is not ready yet. Reload and try again.")
             self._check_grants()
-            if self.record.get("revokedPeers") and not self.record["peer"]:
-                connections.change(self, {"deviceID": device_id, "name": device_name})
-            selected = dict(selected)
-            for existing in self.record["folders"]:
-                if existing["slot"] in selected and selected[existing["slot"]] != existing["name"]:
-                    raise ValueError("Keep the names of already shared folders unchanged.")
-                selected[existing["slot"]] = existing["name"]
-            grants = self.mounted()
-            if len(selected) > MAX_FOLDERS or not set(selected).issubset(grants):
-                raise ValueError("The folder list changed. Reopen Cache on Umbrel to refresh it.")
-            if any(not valid_name(name) for name in selected.values()) or len({unicodedata.normalize("NFC", name).casefold() for name in selected.values()}) != len(selected):
-                raise ValueError("Give each folder a different, ordinary name without path separators.")
-            # A new Home entry must not enter the saved catalog if Syncthing
-            # cannot create its native marker and receive changes there.
-            for slot in selected:
-                require_folder_access(grants[slot]["path"])
-            roots = [grants[slot]["mount"] for slot in selected]
-            for index, (device, root) in enumerate(roots):
-                for other_device, other in roots[index + 1:]:
-                    if device == other_device and (root == other or root in other.parents or other in root.parents):
-                        raise ValueError("Folder grants overlap. Choose separate source folders.")
-            config = self.api("config")
-            existing = {folder["id"]: folder for folder in config["folders"] if folder["id"] != Catalog(self).folder_id}
-            if set(existing) != {folder["id"] for folder in self.record["folders"]}:
-                raise ValueError("The engine folder configuration changed. Keep its data in place for recovery.")
-            if not self.record["peer"]:
-                peer = self.api("config/defaults/device")
-                peer.update(deviceID=device_id, name=device_name, addresses=["dynamic"], introducer=False, autoAcceptFolders=False)
-                config["devices"] = [device for device in config["devices"] if device["deviceID"] == self.device_id] + [peer]
-            folders = []
-            metadata = []
-            for slot, name in selected.items():
-                path = grants[slot]["path"]
-                prior = next((f for f in self.record["folders"] if f["slot"] == slot), None)
-                folder_id = prior["id"] if prior else f"cache-{self.record['installationID']}-{slot}"
-                value = existing.get(folder_id)
-                if value is None:
-                    value = self.api("config/defaults/folder")
-                    value.update(id=folder_id, label=name, path=str(path), markerName=".stfolder", type="sendreceive", paused=False,
-                                 devices=[{"deviceID": self.device_id}, {"deviceID": device_id}], fsWatcherEnabled=True,
-                                 minDiskFree={"value": 1, "unit": "%"}, versioning={"type": "simple", "params": {"keep": "5"}})
-                folders.append(value)
-                metadata.append({"id": folder_id, "slot": slot, "name": name, "marker": value["markerName"]})
-            config["folders"] = folders + [f for f in config["folders"] if f["id"] == Catalog(self).folder_id]
-            try:
-                self.api("config", "PUT", config)
-                self.record["peer"] = {"deviceID": device_id, "name": device_name}
-                self.record["folders"] = metadata
-                if home_catalog:
-                    self.record["homeCatalog"] = True
-                self._save()
-            except Exception:
-                self.stop()
-                self.problem = "Pairing could not be saved. Sync has stopped; source files remain in place. Keep Cache’s app data for recovery."
-                raise ValueError(self.problem)
+            self._checked(selected)  # Reject bad folder lists before approving anything.
+            approved = macs.approved(self.record)
+            if device_id not in macs.approved_ids(self.record):
+                if len(approved) >= macs.MAX_MACS:
+                    raise ValueError(f"Cache supports up to {macs.MAX_MACS} Macs. Remove one first.")
+                wanted = approved + [{"deviceID": device_id, "name": device_name}]
+                if approved or self.record.get("revokedPeers"):
+                    # Existing sync state: journal the change so an interruption can recover.
+                    connections.change(self, wanted)
+                else:
+                    self._approve_first(wanted)
+            self._share(selected, home_catalog)
+
+    def _approve_first(self, wanted):
+        """The first Mac on a fresh install; there's no prior sync state to recover."""
+        config = self.api("config")
+        record, settings = connections.desired(self.record, config, wanted, self.api("config/defaults/device"))
+        try:
+            self.api("config", "PUT", settings)
+            self.record = record
+            self._save()
+        except Exception:
+            self.stop()
+            self.problem = "Pairing could not be saved. Sync has stopped; source files remain in place. Keep Cache’s app data for recovery."
+            raise ValueError(self.problem)
+
+    def _checked(self, selected):
+        """Validate a folder selection without writing anything."""
+        selected = dict(selected)
+        for existing in self.record["folders"]:
+            if existing["slot"] in selected and selected[existing["slot"]] != existing["name"]:
+                raise ValueError("Keep the names of already shared folders unchanged.")
+            selected[existing["slot"]] = existing["name"]
+        grants = self.mounted()
+        if len(selected) > MAX_FOLDERS or not set(selected).issubset(grants):
+            raise ValueError("The folder list changed. Reopen Cache on Umbrel to refresh it.")
+        if any(not valid_name(name) for name in selected.values()) or len({unicodedata.normalize("NFC", name).casefold() for name in selected.values()}) != len(selected):
+            raise ValueError("Give each folder a different, ordinary name without path separators.")
+        # A new Home entry must not enter the saved catalog if Syncthing
+        # cannot create its native marker and receive changes there.
+        for slot in selected:
+            require_folder_access(grants[slot]["path"])
+        roots = [grants[slot]["mount"] for slot in selected]
+        for index, (device, root) in enumerate(roots):
+            for other_device, other in roots[index + 1:]:
+                if device == other_device and (root == other or root in other.parents or other in root.parents):
+                    raise ValueError("Folder grants overlap. Choose separate source folders.")
+        return selected, grants
+
+    def _share(self, selected, home_catalog=False):
+        """Share the selected folders with every approved Mac."""
+        selected, grants = self._checked(selected)
+        config = self.api("config")
+        channels = macs.channels(self.record)
+        existing = {folder["id"]: folder for folder in config["folders"] if folder["id"] not in channels}
+        if set(existing) != {folder["id"] for folder in self.record["folders"]}:
+            raise ValueError("The engine folder configuration changed. Keep its data in place for recovery.")
+        devices = [{"deviceID": d} for d in sorted({self.device_id} | macs.approved_ids(self.record))]
+        folders = []
+        metadata = []
+        for slot, name in selected.items():
+            path = grants[slot]["path"]
+            prior = next((f for f in self.record["folders"] if f["slot"] == slot), None)
+            folder_id = prior["id"] if prior else f"cache-{self.record['installationID']}-{slot}"
+            value = existing.get(folder_id)
+            if value is None:
+                value = self.api("config/defaults/folder")
+                value.update(id=folder_id, label=name, path=str(path), markerName=".stfolder", type="sendreceive", paused=False,
+                             devices=devices, fsWatcherEnabled=True,
+                             minDiskFree={"value": 1, "unit": "%"}, versioning={"type": "simple", "params": {"keep": "5"}})
+            folders.append(value)
+            metadata.append({"id": folder_id, "slot": slot, "name": name, "marker": value["markerName"]})
+        config["folders"] = folders + [f for f in config["folders"] if f["id"] in channels]
+        try:
+            self.api("config", "PUT", config)
+            self.record["folders"] = metadata
+            if home_catalog:
+                self.record["homeCatalog"] = True
+            self._save()
+        except Exception:
+            self.stop()
+            self.problem = "Pairing could not be saved. Sync has stopped; source files remain in place. Keep Cache’s app data for recovery."
+            raise ValueError(self.problem)
 
     def pair_home(self, device_id, device_name, consent):
         # Only an explicit authenticated approval makes the catalog available to this Mac.
@@ -251,31 +280,33 @@ class Engine:
         with self.lock:
             sources = self.mounted()
             self.pair(device_id, device_name, {slot: value["path"].name for slot, value in sources.items()}, consent, home_catalog=True)
-            Catalog(self).configure()
+            if self.grants is None:
+                Catalog.for_mac(self, device_id).configure()
 
     def refresh_folder_requests(self):
-        """Check the tiny request file without repeatedly enumerating Home."""
+        """Check each Mac's tiny request file without repeatedly enumerating Home."""
         with self.lock:
-            if not self.running or self.grants is not None or not self.record or not self.record.get("catalog") or not self.record.get("peer"):
+            if not self.running or self.grants is not None or not self.record or not macs.approved(self.record):
                 return
             try:
-                file = self.data / "catalog/mac.json"
-                try:
-                    info = file.lstat()
-                except FileNotFoundError:
-                    return
-                stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
-                if stamp != self.catalog_stamp:
-                    Catalog(self).refresh()
-                    self.catalog_stamp = stamp
+                stamps = {}
+                for folder_id, owner in macs.channels(self.record).items():
+                    try:
+                        info = (macs.channel_path(self.data, folder_id) / "mac.json").lstat()
+                    except FileNotFoundError:
+                        continue
+                    stamps[folder_id] = (info.st_ino, info.st_mtime_ns, info.st_size)
+                if stamps and stamps != self.catalog_stamp:
+                    Catalog.refresh_all(self)
+                    self.catalog_stamp = stamps
             except Exception:
                 if not self.problem:
                     self.problem = "The folder request could not update. Check folder names and access. Existing files remain in place."
 
     def refresh_home(self):
-        """Offer new Home folders through Syncthing to the already approved Mac."""
+        """Offer new Home folders through Syncthing to every approved Mac."""
         with self.lock:
-            if not self.running or self.grants is not None or not self.record or not self.record["peer"]:
+            if not self.running or self.grants is not None or not self.record or not macs.approved(self.record):
                 return
             folders = self.record["folders"]
             # Existing Home approvals predate the explicit flag. Legacy individual
@@ -283,13 +314,13 @@ class Engine:
             if not (self.record.get("homeCatalog") or (folders and all(f["slot"].startswith("home-") for f in folders))):
                 return
             try:
-                Catalog(self).configure()
-                Catalog(self).refresh()
+                for mac in macs.approved(self.record):
+                    Catalog.for_mac(self, mac["deviceID"]).configure()
+                Catalog.refresh_all(self)
                 sources = self.mounted()
                 self._check_grants()
                 if set(sources) - {folder["slot"] for folder in folders}:
-                    peer = self.record["peer"]
-                    self.pair_home(peer["deviceID"], peer["name"], "yes")
+                    self._share({slot: value["path"].name for slot, value in sources.items()}, True)
                 self.problem = None
             except FolderAccessError as error:
                 self.problem = str(error)
@@ -299,9 +330,10 @@ class Engine:
                 if not self.problem:
                     self.problem = "The folder list could not update. Check Home folder names and access on Umbrel. Existing files remain in place."
 
-    def export(self):
+    def export(self, device_id):
+        """The folder offer for one approved Mac, with its private request channel."""
         with self.lock:
-            if not self.running or not self.record or not self.record["peer"]:
+            if not self.running or not self.record or device_id not in macs.approved_ids(self.record):
                 raise ValueError("Confirm a Mac first.")
             self._check_grants()
             folders = []
@@ -316,24 +348,25 @@ class Engine:
                 size = status.get("globalBytes") if status.get("state") == "idle" and not status.get("pullErrors") else None
                 folders.append({"id": folder["id"], "name": folder["name"], "bytes": size})
             offer = {"format": "cache-pairing", "version": 1, "deviceID": self.device_id, "deviceName": "Umbrel",
-                     "macDeviceID": self.record["peer"]["deviceID"], "folders": folders}
-            if self.record.get("catalog"):
-                offer["catalogID"] = Catalog(self).folder_id
+                     "macDeviceID": device_id, "folders": folders}
+            channel = Catalog.for_mac(self, device_id)
+            if channel.folder_id in macs.channels(self.record):
+                offer["catalogID"] = channel.folder_id
             if len(json.dumps(offer, ensure_ascii=False).encode()) > 60_000:
                 raise ValueError("The Home folder list is too large for this version of Cache.")
             return offer
 
     def revoke(self, device_id, consent):
         with self.lock:
-            if consent != "revoke" or not self.record or not self.record.get("peer") or self.record["peer"]["deviceID"] != device_id:
-                raise ValueError("The connected Mac changed. Reload Cache before revoking access.")
-            connections.change(self, None)
+            if consent != "revoke" or not self.record or device_id not in macs.approved_ids(self.record):
+                raise ValueError("This Mac is no longer connected. Reload Cache.")
+            connections.change(self, [mac for mac in macs.approved(self.record) if mac["deviceID"] != device_id])
             return {"revoked": True}
 
     def status(self):
         with self.lock:
             base = {"engine": "running" if self.running else "notStarted", "deviceID": self.device_id,
-                    "pairedDevice": self.record["peer"] if self.record else None, "problem": self.problem}
+                    "macs": macs.approved(self.record) if self.record else [], "problem": self.problem}
             if self.record and not self.running and not self.problem:
                 base["problem"] = "The sync engine stopped. Files remain available. Restart Cache to retry."
             if self.running:
@@ -411,7 +444,7 @@ class Engine:
         if pending and pending["request"]["id"] == folder["id"] and pending.get("sourceIdentity"):
             # An interrupted rename or removal: the folder is at its journaled destination.
             if pending["request"].get("remove"):
-                destination = Catalog(self).removed_path(pending)
+                destination = removed_path(self, pending)
             else:
                 destination = self.source_root / pending["request"]["name"]
             if folder_identity(destination) == pending["sourceIdentity"]:
@@ -434,19 +467,18 @@ class Engine:
     def _audit(self):
         self._check_grants()
         root = ET.parse(self.home / "config.xml").getroot()
-        expected_devices = {self.device_id}
-        if self.record["peer"]:
-            expected_devices.add(self.record["peer"]["deviceID"])
+        approved = macs.approved_ids(self.record)
+        expected_devices = {self.device_id} | approved
         devices = root.findall("device")
         if {device.attrib["id"] for device in devices} != expected_devices or any(device.findtext("autoAcceptFolders") == "true" or device.get("introducer") == "true" for device in devices):
             raise ValueError("Unexpected device configuration.")
         folders = {folder.attrib["id"]: folder for folder in root.findall("folder")}
-        catalog = folders.pop(Catalog(self).folder_id, None)
-        if catalog is not None:
-            if (not self.record.get("catalog") or catalog.get("path") != str(self.data / "catalog")
+        for channel_id in macs.channels(self.record):
+            catalog = folders.pop(channel_id, None)
+            path = macs.channel_path(self.data, channel_id)
+            if catalog is not None and (catalog.get("path") != str(path) or path.is_symlink()
                     or catalog.get("type") != "sendreceive" or catalog.findtext("markerName") != ".stfolder"
-                    or {d.get("id") for d in catalog.findall("device")} != expected_devices
-                    or (self.data / "catalog").is_symlink()):
+                    or {d.get("id") for d in catalog.findall("device")} != {self.device_id} | macs.peers_of(self.record, channel_id, approved)):
                 raise ValueError("Unexpected folder catalog configuration.")
         pending = self.record.get("catalogPending")
         if pending and pending["request"]["id"] not in {f["id"] for f in self.record["folders"]}:

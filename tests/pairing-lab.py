@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'src/umbrel'))
 from engine import Engine
+import macs
 spec = importlib.util.spec_from_file_location('sync_lab', ROOT / 'tests/sync-lab.py')
 lab = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lab)
@@ -73,7 +74,7 @@ def run():
             holder = {}
             def exported():
                 try:
-                    holder['offer'] = engine.export()
+                    holder['offer'] = engine.export(mac.id)
                     return all(folder['bytes'] is not None for folder in holder['offer']['folders'])
                 except ValueError:
                     return False
@@ -148,7 +149,7 @@ def run():
             engine = IsolatedEngine(root / 'companion', sources, port, sync_port)
             engine.restore()
             assert engine.running, engine.problem
-            assert engine.device_id == identity and engine.record['peer']['deviceID'] == mac.id
+            assert engine.device_id == identity and macs.approved_ids(engine.record) == {mac.id}
             lab.wait_for('restored connection', lambda: mac.api('system/connections')['connections'][identity]['connected'])
             print('PASS persisted identity, pairing, folder bindings and restart', flush=True)
             # Deselection pauses the native folder, retaining its index and marker.
