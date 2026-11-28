@@ -22,9 +22,9 @@ class ReleaseTests(unittest.TestCase):
         self.app.mkdir(parents=True)
         (self.app / "binary").write_bytes(b"signed fixture")
         (self.app / "binary").chmod(0o755)
-        self.image = self.candidate / "Cache-0.2.0-universal.dmg"
+        self.image = self.candidate / "Cache.dmg"
         self.image.write_bytes(b"notarized fixture archive")
-        self.record = dict(version="0.2.0", build="4", artifact=self.image.name, signing="developer-id",
+        self.record = dict(version="1.0.0", build="5", artifact=self.image.name, signing="developer-id",
                            notarized=False, sha256=package.digest(self.image.read_bytes()),
                            bundleSHA256=package.bundle_digest(self.app), minimumMacOS={"arm64": "14.0", "x86_64": "26.0"})
         self.save()
@@ -86,10 +86,10 @@ class ReleaseTests(unittest.TestCase):
         for architecture, minimum in [("arm64", "14.0.0"), ("x86_64", "26.0.0")]:
             item = ET.fromstring(appcast.xml_feed(self.record, architecture, "fixture-signature", 123)).find("channel/item")
             self.assertEqual(item.findtext("sparkle:minimumSystemVersion", namespaces=ns), minimum)
-            self.assertEqual(item.findtext("sparkle:version", namespaces=ns), "4")
+            self.assertEqual(item.findtext("sparkle:version", namespaces=ns), "5")
             enclosure = item.find("enclosure")
             self.assertEqual(enclosure.attrib["{" + appcast.SPARKLE + "}edSignature"], "fixture-signature")
-            self.assertIn("/download/v0.2.0/Cache-0.2.0-universal.dmg", enclosure.attrib["url"])
+            self.assertIn("/download/v1.0.0/Cache.dmg", enclosure.attrib["url"])
             self.assertEqual(enclosure.attrib["length"], "123")
 
     def test_receipts_are_private_and_never_overwrite(self):

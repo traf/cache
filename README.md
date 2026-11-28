@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/traf/cache/releases/latest"><b>Download for Mac</b></a>
+  <a href="https://github.com/traf/cache/releases/latest/download/Cache.dmg"><b>Download for Mac</b></a>
   &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a>
   &nbsp;·&nbsp;
@@ -29,7 +29,7 @@ Early days: the Mac app is out, the Umbrel app isn't in the App Store yet.
 ## Install
 
 1. Install Cache on your Umbrel.
-2. Open the [DMG](https://github.com/traf/cache/releases/latest) and drag Cache to Applications.
+2. Open the [DMG](https://github.com/traf/cache/releases/latest/download/Cache.dmg) and drag Cache to Applications.
 3. Open it, approve your Mac on Umbrel and check the codes match.
 4. Pick your folders and hit **Start syncing**.
 

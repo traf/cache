@@ -66,7 +66,7 @@ def prepare(candidate, output, profile, identity):
     run(["xcrun", "stapler", "validate", str(target)])
     run(["codesign", "--verify", "--deep", "--strict", str(target)])
     (payload / "Applications").symlink_to("/Applications", target_is_directory=True)
-    name = f"Cache-{manifest['version']}-universal.dmg"
+    name = "Cache.dmg"  # A plain name; the release tag carries the version.
     image = output / name
     run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO", "-volname",
          "Cache - drag to Applications", "-srcfolder", str(payload), str(image)])
