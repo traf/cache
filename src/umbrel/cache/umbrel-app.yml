@@ -1,4 +1,4 @@
-# Release draft: public image, project URLs and submission URL are still required.
+# Release draft: the public image digest and submission URL are still required.
 manifestVersion: 2.0
 id: cache
 storage:
@@ -30,10 +30,10 @@ description: >-
 releaseNotes: ""
 
 developer: Cache
-website: ""
+website: https://github.com/traf/cache
 dependencies: []
-repo: ""
-support: ""
+repo: https://github.com/traf/cache
+support: https://github.com/traf/cache/issues
 
 port: 3453
 gallery: []

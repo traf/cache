@@ -33,7 +33,7 @@ python3 tests/container.py --platform linux/amd64 --image cache-companion:review
 
 Repeat with `linux/arm64` and `review-arm64`. Fixtures use new Docker volumes with no network or published ports. The Docker context admits only required source and license files.
 
-After publishing the Mac release, set `CACHE_MAC_DOWNLOAD_URL` to its stable HTTPS DMG URL in the reviewed Compose package. Until then the browser hides the download link.
+`CACHE_MAC_DOWNLOAD_URL` points at the latest release's `Cache.dmg`, so the browser page always offers the current Mac app.
 
 Raw container checks do not prove Umbrel installation, gateway behavior or native setup. Follow the [release checklist](release.md) for lifecycle validation.
 
