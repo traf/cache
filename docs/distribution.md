@@ -54,7 +54,7 @@ Use `python3 scripts/cache` when the shortcut is not installed. Commands publish
 
 Builds use separate `.build/mac-universal` and `.build/engine-universal` output. Staging copies bytes without local filesystem metadata. `package.json` binds the exact app and image hashes. Notarization requires **Accepted** for both app and DMG; receipts remain private. A failed run never produces a completed release record. Retain its receipts for inspection, then use a fresh output directory to retry.
 
-Keep the Developer ID certificate and notarization credentials in Keychain. Apple's signature exposes the certificate's publisher name. The `cache-updates` Keychain account holds the EdDSA private key; only its public key and HTTPS feed URL belong in `src/mac/updates/config.json`. macOS may ask to authorize Sparkle's signing tool. Never export keys into the repository.
+Keep the Developer ID certificate and notarization credentials in Keychain. Apple's signature exposes the certificate's publisher name. The `cache-updates` Keychain account holds the EdDSA private key; only its public key and HTTPS feed URL belong in `src/mac/updates/config.json`. macOS may ask to authorize Sparkle's signing tool. Never export keys into the repository. Keep an offline backup of the update key (`generate_keys --account cache-updates -x <file>`) in a password manager: without it, installed copies cannot auto-update and must install the next release by hand. The key was replaced in 1.2 for that reason.
 
 ## Updates
 
