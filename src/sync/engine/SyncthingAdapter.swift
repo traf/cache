@@ -6,6 +6,7 @@ public actor SyncthingAdapter: EngineClient {
     private let peerName: String
     private let mappings: [FolderMapping]
     private var previous: (date: Date, incoming: Int64, outgoing: Int64)?
+    private var conflicts: [String: (sequence: Int64?, scanned: Date, issues: [SyncIssue])] = [:]
 
     public init(baseURL: URL, apiKey: String, peerID: String, peerName: String,
                 mappings: [FolderMapping], transport: any HTTPTransport = LocalHTTPTransport()) throws {
@@ -41,7 +42,7 @@ public actor SyncthingAdapter: EngineClient {
                                         action: "Open Cache on Umbrel and review the folder request."))
             }
             // Conflict names are created by Syncthing; preserve every copy and never resolve automatically.
-            issues.append(contentsOf: try conflictIssues(in: mapping.localURL))
+            issues.append(contentsOf: try conflictIssues(for: mapping, status: local))
             let pending = local.needTotalItems + remote.needItems
             let pendingBytes = local.needBytes + remote.needBytes
             let phase: SyncPhase
@@ -95,7 +96,22 @@ public actor SyncthingAdapter: EngineClient {
         try await admin.request(path, method: method, query: query, timeout: 30)
     }
 
-    private func conflictIssues(in root: URL) throws -> [SyncIssue] {
+    /// Walking every file is costly in large folders, so rescan only after Syncthing's local index
+    /// changes: right away once the folder is idle, and at most once a minute while it is busy.
+    private func conflictIssues(for mapping: FolderMapping, status: FolderStatus) throws -> [SyncIssue] {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: mapping.localURL.path, isDirectory: &isDirectory), isDirectory.boolValue
+        else { throw EngineError.missingFolder(mapping.localURL.lastPathComponent) }
+        if let cached = conflicts[mapping.id], let sequence = status.sequence,
+           cached.sequence == sequence || (status.state != "idle" && Date().timeIntervalSince(cached.scanned) < 60) {
+            return cached.issues
+        }
+        let issues = try scanConflicts(in: mapping.localURL)
+        conflicts[mapping.id] = (status.sequence, Date(), issues)
+        return issues
+    }
+
+    private func scanConflicts(in root: URL) throws -> [SyncIssue] {
         var enumerationFailed = false
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey], errorHandler: { _, _ in
             enumerationFailed = true; return false
@@ -138,6 +154,8 @@ private struct FolderStatus: Decodable {
     var needTotalItems: Int
     var pullErrors: Int
     var error: String?
+    /// Local index sequence; it advances whenever a file in the folder changes.
+    var sequence: Int64?
 }
 private struct Completion: Decodable {
     var completion: Double

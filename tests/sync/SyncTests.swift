@@ -96,7 +96,7 @@ final class SyncTests: XCTestCase {
         let transport = StubTransport(responses: [
             "/rest/system/connections": "{\"connections\":{\"peer\":{\"connected\":true,\"paused\":false,\"type\":\"relay-client\",\"inBytesTotal\":100,\"outBytesTotal\":50}}}",
             "/rest/config/folders": config,
-            "/rest/db/status": "{\"state\":\"idle\",\"globalBytes\":100,\"needBytes\":0,\"needTotalItems\":0,\"pullErrors\":0}",
+            "/rest/db/status": "{\"state\":\"idle\",\"globalBytes\":100,\"needBytes\":0,\"needTotalItems\":0,\"pullErrors\":0,\"sequence\":1}",
             "/rest/db/completion": "{\"completion\":90,\"needBytes\":10,\"needItems\":1,\"remoteState\":\"valid\"}"
         ])
         let adapter = try adapter(transport: transport, mappings: [FolderMapping(id: "a", name: "A", localURL: root)])
@@ -104,6 +104,11 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(pending.phase(), .syncing)
         XCTAssertEqual(pending.connection, .relay)
         try Data("competing edit".utf8).write(to: root.appendingPathComponent("notes.sync-conflict-20261019-120000-ABCDEFG.txt"))
+        // Unchanged index: the costly folder walk is skipped and the earlier result stands.
+        let unchanged = try await adapter.snapshot()
+        XCTAssertEqual(unchanged.folders[0].issues.count, 0)
+        // Syncthing indexes the new conflict copy, advancing the sequence.
+        await transport.set("/rest/db/status", "{\"state\":\"idle\",\"globalBytes\":100,\"needBytes\":0,\"needTotalItems\":0,\"pullErrors\":0,\"sequence\":2}")
         let conflict = try await adapter.snapshot()
         XCTAssertEqual(conflict.phase(), .needsAttention)
         XCTAssertEqual(conflict.folders[0].issues.count, 1)
@@ -124,9 +129,10 @@ final class SyncTests: XCTestCase {
 }
 
 private actor StubTransport: HTTPTransport {
-    let responses: [String: String]
+    var responses: [String: String]
     var requests: [URLRequest] = []
     init(responses: [String: String]) { self.responses = responses }
+    func set(_ path: String, _ json: String) { responses[path] = json }
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         requests.append(request)
         guard let json = responses[request.url!.path] else { return (Data(), 404) }

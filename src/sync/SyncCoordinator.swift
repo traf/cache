@@ -37,9 +37,17 @@ public final class SyncCoordinator {
             let dates = ISO8601DateFormatter()
             dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             let wholeDates = ISO8601DateFormatter()
+            // Full snapshots are costly for the engine and for large folders. Take one when events
+            // report a change, at most every 5 seconds, and every 30 seconds regardless.
+            var lastRefresh = Date.distantPast
+            var changed = true
             while !Task.isCancelled {
                 guard let self else { return }
-                await refresh()
+                let sinceRefresh = Date().timeIntervalSince(lastRefresh)
+                if (changed && sinceRefresh >= 5) || sinceRefresh >= 30 {
+                    await refresh()
+                    lastRefresh = Date(); changed = false
+                }
                 do {
                     let events = try await engine.events(since: cursor)
                     guard !Task.isCancelled else { return }
@@ -52,6 +60,7 @@ public final class SyncCoordinator {
                         guard let time = dates.date(from: event.time) ?? wholeDates.date(from: event.time),
                               time > latestEvent else { continue }
                         newestEvent = max(newestEvent, time)
+                        changed = true
                         if let folder = event.data?.folder, activeFolders.contains(folder),
                            ["LocalIndexUpdated", "RemoteIndexUpdated", "ItemStarted", "ItemFinished"].contains(event.type)
                             || (event.type == "StateChanged" && event.data?.to == "syncing") {
@@ -68,6 +77,7 @@ public final class SyncCoordinator {
                     try await Task.sleep(for: .seconds(2))
                 } catch {
                     if Task.isCancelled { return }
+                    changed = true
                     self.phase = .checking
                     clearActivity()
                     cursor = 0
