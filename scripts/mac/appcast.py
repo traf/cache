@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 from email.utils import format_datetime
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -42,7 +43,7 @@ def xml_feed(record, architecture, signature, length):
     return ET.tostring(rss, encoding="utf-8", xml_declaration=True) + b"\n"
 
 
-def prepare(candidate, output, account):
+def prepare(candidate, output, account, key_file=None):
     candidate = candidate.absolute()
     if any(p.is_symlink() for p in (candidate, *candidate.parents)):
         raise ValueError("The notarized package must not follow links.")
@@ -62,17 +63,22 @@ def prepare(candidate, output, account):
             ("SUPublicEDKey", "publicKey"), ("SUFeedURL", "feedURL"), ("CFBundleIdentifier", "bundleIdentifier"))):
         raise ValueError("The candidate's update configuration differs from the reviewed source.")
     tools = fetch()
-    key = run([str(tools / "generate_keys"), "--account", account, "-p"]).strip()
-    if key != configuration["publicKey"]:
-        raise ValueError("The update key does not match the app's public configuration.")
+    if not key_file:
+        key = run([str(tools / "generate_keys"), "--account", account, "-p"]).strip()
+        if key != configuration["publicKey"]:
+            raise ValueError("The update key does not match the app's public configuration.")
     output = reserve_output(output)
     target = output / record["artifact"]
     shutil.copyfile(artifact, target)
     if digest(target.read_bytes()) != record["sha256"]:
         raise ValueError("The copied release artifact changed.")
-    sign = [str(tools / "sign_update"), "--account", account]
+    # GitHub Actions signs from a key file; a local release uses the Keychain account.
+    sign = [str(tools / "sign_update"), *(["--ed-key-file", str(key_file)] if key_file else ["--account", account])]
     signature = run([*sign, "-p", str(target)]).strip()
     run([*sign, "--verify", str(target), signature])
+    if key_file:
+        # The key file must match the public key installed copies trust.
+        run(["swift", str(ROOT / "scripts/mac/edkey.swift"), configuration["publicKey"], signature, str(target)])
     files = {target.name: record["sha256"]}
     for architecture in ("arm64", "x86_64"):
         feed = output / f"appcast-{architecture}.xml"
@@ -90,8 +96,10 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--account", default="cache-updates", help="Existing Keychain update-signing account")
+    parser.add_argument("--key-file", type=Path, default=os.environ.get("CACHE_UPDATE_KEY_FILE"),
+                        help="Update-signing key file instead of the Keychain (used by GitHub Actions)")
     args = parser.parse_args()
     try:
-        prepare(args.candidate, args.output, args.account)
+        prepare(args.candidate, args.output, args.account, args.key_file)
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"{error}\n")

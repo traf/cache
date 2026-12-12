@@ -24,13 +24,17 @@ Public builds use `io.github.traf.cache`; development builds use `local.cache.ma
 
 ## Release
 
+Run **Actions → Release → Run workflow** on GitHub, from the web or the GitHub app. It bumps the version when the current one is already out, runs every check on that commit, then runs `cache release` on a GitHub Mac and publishes the Umbrel image and [community store](umbrel.md#community-store). Running it again after a failure retries the same version. Signing secrets live in the `release` environment, which only `main` can use; `cache setup-release` copies them from a Mac once (Developer ID, notarization login, update key and the store's deploy key) without printing them.
+
+The same command also works locally:
+
 ```sh
 cache release
 ```
 
 One command builds, signs, notarizes and publishes the Mac app to GitHub Releases. It stops unless the checkout is clean, pushed to `main` and its checks passed, and unless the build number beats the published one. The `v<version>` tag always points at the released commit. Pass `--identity` and `--profile` once; they're remembered in ignored `.build/mac-release.json`.
 
-To ship: commit, run `cache version minor` (1.2 → 1.3), push, wait for checks, then `cache release`.
+To ship locally: commit, run `cache version minor` (1.2 → 1.3), push, wait for checks, then `cache release`. On GitHub Actions the update key comes from `CACHE_UPDATE_KEY_FILE` and is checked against the app's public key before anything is signed.
 
 ## Prepare by hand
 

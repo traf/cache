@@ -37,6 +37,12 @@ Repeat with `linux/arm64` and `review-arm64`. Fixtures use new Docker volumes wi
 
 Raw container checks do not prove Umbrel installation, gateway behavior or native setup. Follow the [release checklist](release.md) for lifecycle validation.
 
+## Community store
+
+Each release renders `src/umbrel/cache` into [traf/cache-umbrel](https://github.com/traf/cache-umbrel) with `scripts/umbrel-store.py`: app ID `traf-cache`, the release's `ghcr.io/traf/cache` image pinned by digest and the embedded icon. umbrelOS checks the store and offers the update in its App Store, so no SSH or Docker is needed. The workflow writes there with a deploy key limited to that repository and refuses to publish until the image is public.
+
+Switching from a private install: uninstall it on Umbrel first (both use the same ports), then install from the store and approve your Mac again. Home folders stay in place; only the Umbrel app's pairing data is new.
+
 ## Store validation
 
 In a disposable checkout of [umbrel-apps](https://github.com/getumbrel/umbrel-apps), copy the `cache` package to its root, install its tooling and run:

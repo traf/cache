@@ -9,6 +9,7 @@ copies update. Signing settings stay in ignored .build/mac-release.json.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -49,6 +50,14 @@ def require_published_commit(status, local, remote, checks):
         raise ValueError(f"Checks for {local[:7]} are {checks or 'missing'}. Wait for them to pass.")
 
 
+def workflow_checks():
+    """In the Release workflow, the checks run as jobs of the same run, before this one."""
+    jobs = json.loads(run("gh", "api", f"repos/{REPOSITORY}/actions/runs/{os.environ['GITHUB_RUN_ID']}/jobs",
+                          "-q", "[.jobs[] | select(.name | startswith(\"checks / \")) | .conclusion]", capture=True))
+    return "success" if jobs and all(state == "success" for state in jobs) else next(
+        (state for state in jobs if state != "success"), None) or "missing"
+
+
 def require_newer_build(published, local):
     """Installed copies only update to a higher build number."""
     if published is not None and int(local) <= int(published):
@@ -71,6 +80,7 @@ def settings(args):
     profile = args.profile or saved.get("profile")
     if not identity or not profile:
         raise ValueError("Pass --identity and --profile once; they're remembered in .build/mac-release.json.")
+    SETTINGS.parent.mkdir(exist_ok=True)
     SETTINGS.write_text(json.dumps({"identity": identity, "profile": profile}, indent=2) + "\n")
     return identity, profile
 
@@ -108,8 +118,9 @@ def main(argv=None):
     identity, profile = settings(args)
     run("git", "fetch", "-q", "origin", "main")
     commit = run("git", "rev-parse", "HEAD", capture=True)
-    checks = run("gh", "run", "list", "-R", REPOSITORY, "--commit", commit, "-L", "1",
-                 "--json", "conclusion", "-q", ".[0].conclusion", capture=True)
+    checks = workflow_checks() if os.environ.get("GITHUB_ACTIONS") == "true" else run(
+        "gh", "run", "list", "-R", REPOSITORY, "--commit", commit, "-L", "1",
+        "--json", "conclusion", "-q", ".[0].conclusion", capture=True)
     require_published_commit(run("git", "status", "--porcelain", capture=True), commit,
                              run("git", "rev-parse", "origin/main", capture=True), checks)
     info = plistlib.loads((ROOT / "src/mac/Info.plist").read_bytes())

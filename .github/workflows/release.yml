@@ -1,0 +1,173 @@
+name: Release
+
+# One button for a whole release: runs only when started by hand from GitHub (web or app).
+# Signing secrets live in the "release" environment, which only main can use.
+on: workflow_dispatch
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Choose version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+      - name: Bump the version if the current one is already released
+        id: version
+        run: |
+          set -euo pipefail
+          # A failed release keeps its version, so running again retries it instead of skipping a number.
+          if git ls-remote --exit-code --tags origin "refs/tags/v$(cat VERSION)" >/dev/null; then
+            python3 scripts/cache version minor
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qam "Release Cache $(cat VERSION)."
+            git push -q origin HEAD:main
+          fi
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: prepare
+    uses: ./.github/workflows/check.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  mac:
+    name: Mac app
+    needs: [prepare, checks]
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Load signing into a temporary keychain
+        id: signing
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MAC_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          xcrun notarytool store-credentials cache-notary --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" \
+            --password "$NOTARY_PASSWORD" --keychain "$keychain" >/dev/null
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/update.key"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+      - name: Build, notarize and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_UPDATE_KEY_FILE: ${{ runner.temp }}/update.key
+        run: python3 scripts/cache release --identity "${{ steps.signing.outputs.identity }}" --profile cache-notary
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/update.key" "$RUNNER_TEMP/certificate.p12"
+
+  image:
+    name: Umbrel image
+    needs: [prepare, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Fetch engine licenses
+        run: python3 scripts/fetch-engine.py --licenses
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: src/umbrel/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ghcr.io/traf/cache:${{ needs.prepare.outputs.version }}
+          labels: org.opencontainers.image.source=https://github.com/traf/cache
+
+  store:
+    name: Umbrel store
+    needs: [prepare, mac, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: traf/cache-umbrel
+          ssh-key: ${{ secrets.UMBREL_STORE_DEPLOY_KEY }}
+          path: store
+      - name: Check Umbrel can download the image
+        run: |
+          # Umbrel pulls without signing in, so the package must be public.
+          if ! docker buildx imagetools inspect "ghcr.io/traf/cache:${{ needs.prepare.outputs.version }}" >/dev/null; then
+            echo "::error::Make the ghcr.io/traf/cache package public (GitHub → Packages → cache → Settings), then re-run this job."
+            exit 1
+          fi
+      - name: Publish the store update
+        run: |
+          set -euo pipefail
+          python3 scripts/umbrel-store.py --output store \
+            --image "ghcr.io/traf/cache:${{ needs.prepare.outputs.version }}@${{ needs.image.outputs.digest }}"
+          cd store
+          git add -A
+          if git diff --cached --quiet; then echo "Store already up to date."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Cache ${{ needs.prepare.outputs.version }}"
+          git push -q

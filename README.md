@@ -28,7 +28,7 @@ Early days: the Mac app is out, the Umbrel app isn't in the App Store yet.
 
 ## Install
 
-1. Install Cache on your Umbrel.
+1. On Umbrel, add `https://github.com/traf/cache-umbrel` under App Store → Community App Stores, then install Cache.
 2. Open the [DMG](https://github.com/traf/cache/releases/latest/download/Cache.dmg) and drag Cache to Applications.
 3. Open it, approve your Mac on Umbrel and check the codes match.
 4. Pick your folders and hit **Start syncing**.
