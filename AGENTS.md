@@ -47,5 +47,5 @@ A native Mac menu-bar app and Umbrel companion that keep Umbrel folders in `~/Ca
 - Developer installs use the existing scoped updater. Never widen sudo or add a daemon. See [private updates](docs/development.md#private-updates).
 - Stay in this repository and keep unrelated work intact.
 - Releases are `MAJOR.MINOR` (1.2, 1.3, 2.0). Bump once per release with `cache version minor` (the Release workflow does this), keeping Mac and Umbrel aligned. See [development](docs/development.md#versions).
-- Release with the GitHub **Release** workflow; it bumps, checks, runs `cache release` and updates the Umbrel store. `cache release` also works locally and refuses unpushed, failing or stale builds. See [distribution](docs/distribution.md#release).
+- Pushing to `main` releases through the GitHub **Release** workflow; it bumps, checks, runs `cache release` and updates the Umbrel store. Push only what's ready to ship. `cache release` also works locally and refuses unpushed, failing or stale builds. See [distribution](docs/distribution.md#release).
 - Commit, push, release or change visibility only when asked. See [release](docs/release.md).

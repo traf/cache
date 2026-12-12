@@ -2,8 +2,7 @@
 """One-time setup so GitHub Actions can release Cache without this Mac.
 
 Copies the Developer ID identity, a notarization API key and the update-signing key from this
-Mac into encrypted secrets of the "release" environment (usable only from main, after
-you approve each release), and
+Mac into encrypted secrets of the "release" environment (usable only from main), and
 creates the Umbrel community store with a deploy key that can write only to it.
 Secret values go from the Keychain to GitHub through files in a private temporary
 folder and standard input; they are never printed or passed as arguments to gh.
@@ -43,16 +42,13 @@ def secret(name, value):
 
 
 def environment():
-    # You approve each release in GitHub before any job can read these secrets.
-    me = json.loads(run("gh", "api", "user"))["id"]
-    run("gh", "api", "-X", "PUT", f"repos/{REPOSITORY}/environments/{ENVIRONMENT}", "--input", "-", data=json.dumps({
-        "reviewers": [{"type": "User", "id": me}], "prevent_self_review": False,
-        "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}).encode())
+    run("gh", "api", "-X", "PUT", f"repos/{REPOSITORY}/environments/{ENVIRONMENT}", "--input", "-", data=json.dumps(
+        {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}).encode())
     policies = json.loads(run("gh", "api", f"repos/{REPOSITORY}/environments/{ENVIRONMENT}/deployment-branch-policies"))
     if not any(policy["name"] == "main" for policy in policies["branch_policies"]):
         run("gh", "api", "-X", "POST", f"repos/{REPOSITORY}/environments/{ENVIRONMENT}/deployment-branch-policies",
             "-f", "name=main", "-f", "type=branch")
-    print(f"✓ '{ENVIRONMENT}' environment: secrets usable only on main, after you approve each release")
+    print(f"✓ '{ENVIRONMENT}' environment: secrets usable only by workflows on main")
 
 
 def developer_id():
@@ -133,7 +129,7 @@ def main():
         update_key(folder)
         store(folder)
     print(f"""
-Done. Releases now run from GitHub: Actions → Release → Run workflow, then approve it (works in the GitHub app).
+Done. Every push to main now releases from GitHub (or Actions → Release → Run workflow).
 After the first release, make the image public once: github.com/traf?tab=packages → cache →
 Package settings → Change visibility → Public. Then add https://github.com/{STORE}
 in umbrelOS under App Store → Community App Stores.

@@ -1,8 +1,13 @@
 name: Release
 
-# One button for a whole release: runs only when started by hand from GitHub (web or app).
-# Signing secrets live in the "release" environment: only main can use it, and only after you approve the run.
-on: workflow_dispatch
+# Every push to main ships a release; it can also be started by hand from GitHub (web or app).
+# Pushes that only change docs or tests don't release. Signing secrets live in the "release"
+# environment, which only main can use. Its own version-bump push doesn't start another run.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md", "tests/**", "Tests/**"]
+  workflow_dispatch:
 
 concurrency:
   group: release
