@@ -74,6 +74,12 @@ def published_build(version):
     return match[1] if match else None
 
 
+def tag_commit(version):
+    result = subprocess.run(["gh", "api", f"repos/{REPOSITORY}/commits/v{version}", "-q", ".sha"], cwd=ROOT,
+                            capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def settings(args):
     saved = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
     identity = args.identity or saved.get("identity")
@@ -125,7 +131,12 @@ def main(argv=None):
                              run("git", "rev-parse", "origin/main", capture=True), checks)
     info = plistlib.loads((ROOT / "src/mac/Info.plist").read_bytes())
     version, build = info["CFBundleShortVersionString"], info["CFBundleVersion"]
-    require_newer_build(published_build(version), build)
+    published = published_build(version)
+    if published == build and tag_commit(version) == commit:
+        # Re-running a release job after a later step failed must not fail here.
+        print(f"Cache {version} (build {build}) is already published from {commit[:7]}.")
+        return
+    require_newer_build(published, build)
     base = ROOT / f".build/distribution/mac-{version}-{build}-{commit[:7]}"
     candidate, notarized, release = (Path(f"{base}-{step}") for step in ("candidate", "notarized", "release"))
     cache = [sys.executable, str(ROOT / "scripts/cache")]

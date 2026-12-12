@@ -1,7 +1,7 @@
 name: Release
 
 # One button for a whole release: runs only when started by hand from GitHub (web or app).
-# Signing secrets live in the "release" environment, which only main can use.
+# Signing secrets live in the "release" environment: only main can use it, and only after you approve the run.
 on: workflow_dispatch
 
 concurrency:
@@ -46,60 +46,6 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.sha }}
 
-  mac:
-    name: Mac app
-    needs: [prepare, checks]
-    runs-on: macos-26
-    timeout-minutes: 60
-    environment: release
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-      - name: Load signing into a temporary keychain
-        id: signing
-        env:
-          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
-          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
-          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
-          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          umask 077
-          keychain="$RUNNER_TEMP/release.keychain-db"
-          password="$(openssl rand -hex 24)"
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$MAC_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
-          rm -f "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain"
-          security default-keychain -d user -s "$keychain"
-          xcrun notarytool store-credentials cache-notary --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" \
-            --password "$NOTARY_PASSWORD" --keychain "$keychain" >/dev/null
-          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/update.key"
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
-          test -n "$identity"
-          echo "identity=$identity" >> "$GITHUB_OUTPUT"
-      - name: Build, notarize and publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CACHE_UPDATE_KEY_FILE: ${{ runner.temp }}/update.key
-        run: python3 scripts/cache release --identity "${{ steps.signing.outputs.identity }}" --profile cache-notary
-      - name: Remove signing material
-        if: always()
-        run: |
-          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-          rm -f "$RUNNER_TEMP/update.key" "$RUNNER_TEMP/certificate.p12"
-
   image:
     name: Umbrel image
     needs: [prepare, checks]
@@ -136,30 +82,74 @@ jobs:
           tags: ghcr.io/traf/cache:${{ needs.prepare.outputs.version }}
           labels: org.opencontainers.image.source=https://github.com/traf/cache
 
-  store:
-    name: Umbrel store
-    needs: [prepare, mac, image]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  mac:
+    name: Mac app and Umbrel store
+    needs: [prepare, checks, image]
+    runs-on: macos-26
+    timeout-minutes: 60
     environment: release
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
+      - name: Check Umbrel can download the image
+        run: |
+          set -euo pipefail
+          # Umbrel pulls without signing in, so check anonymously before anything is published.
+          image="traf/cache"
+          token="$(curl -fsS "https://ghcr.io/token?scope=repository:$image:pull" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')" || token=""
+          if [ -z "$token" ] || ! curl -fsSI -o /dev/null -H "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+              "https://ghcr.io/v2/$image/manifests/${{ needs.prepare.outputs.version }}"; then
+            echo "::error::Make the package public once (github.com/traf?tab=packages → cache → Package settings → Change visibility), then re-run this job."
+            exit 1
+          fi
+      - name: Load signing into a temporary keychain
+        id: signing
+        env:
+          MAC_CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MAC_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
+          printf '%s' "$NOTARY_API_KEY" > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool store-credentials cache-notary --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" \
+            --issuer "$NOTARY_ISSUER_ID" --keychain "$keychain" >/dev/null
+          rm -f "$RUNNER_TEMP/notary.p8"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/update.key"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')"
+          test -n "$identity"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+      - name: Build, notarize and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_UPDATE_KEY_FILE: ${{ runner.temp }}/update.key
+        run: python3 scripts/cache release --identity "${{ steps.signing.outputs.identity }}" --profile cache-notary
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: traf/cache-umbrel
           ssh-key: ${{ secrets.UMBREL_STORE_DEPLOY_KEY }}
           path: store
-      - name: Check Umbrel can download the image
-        run: |
-          # Umbrel pulls without signing in, so the package must be public.
-          if ! docker buildx imagetools inspect "ghcr.io/traf/cache:${{ needs.prepare.outputs.version }}" >/dev/null; then
-            echo "::error::Make the ghcr.io/traf/cache package public (GitHub → Packages → cache → Settings), then re-run this job."
-            exit 1
-          fi
-      - name: Publish the store update
+      - name: Publish the Umbrel store update
         run: |
           set -euo pipefail
           python3 scripts/umbrel-store.py --output store \
@@ -171,3 +161,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qm "Cache ${{ needs.prepare.outputs.version }}"
           git push -q
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/update.key" "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
+          rm -rf store
