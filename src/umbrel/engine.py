@@ -51,6 +51,33 @@ def earlier_session(value):
     return installation, earlier
 
 
+def marker_ids(path):
+    """Folder IDs a Home folder's sync markers name: Syncthing's .stfolder/syncthing-folder-*.txt
+    and legacy .cache-source-<id> files. An empty set means no marker; None means one exists but
+    couldn't be read, so nothing may be decided about it."""
+    found = set()
+    try:
+        stfolder = path / ".stfolder"
+        if stfolder.is_dir() and not stfolder.is_symlink():
+            files = list(stfolder.glob("syncthing-folder-*.txt"))
+            if not files:
+                return None
+            for file in files:
+                if file.is_symlink() or file.stat().st_size > 4096:
+                    return None
+                match = re.search(r"^folderID: (\S+)$", file.read_text(), re.M)
+                if not match:
+                    return None
+                found.add(match[1])
+        for legacy in path.glob(".cache-source-*"):
+            if legacy.is_symlink() or not legacy.is_file() or legacy.stat().st_size > 256:
+                return None
+            found.add(legacy.read_text().strip())
+    except (OSError, UnicodeDecodeError):
+        return None
+    return found
+
+
 class FolderAccessError(ValueError):
     """A safe, actionable description of a failed folder access check."""
 
@@ -130,48 +157,44 @@ class Engine:
     def _follow_home_changes(self):
         """Follow shared folders renamed or removed in Umbrel's Files app.
 
-        Each shared folder's directory identity is remembered while it sits at its name with its
-        .stfolder. If its name disappears and that directory turns up under a new supported name,
-        still holding .stfolder, it is renamed everywhere; Macs follow as for another Mac's rename.
-        A folder whose name and directory have both been gone for a minute was removed by the
-        user: Umbrel stops sharing it and Macs set their copies aside. A removal is never inferred
-        while Home is unavailable, while the folder's identity is unknown, or while any unshared
-        Home folder still holds a .stfolder (it could be this folder, renamed).
+        Proof of identity is the folder ID Syncthing writes inside each folder's .stfolder (or a
+        legacy .cache-source-<id> marker), never a name or an inode number, which Linux reuses.
+        A shared folder missing from its name whose marker turns up in exactly one other Home folder
+        with a supported name is renamed everywhere; Macs follow as for another Mac's rename. A
+        folder missing for a minute from an available Home, with its marker nowhere in Home, was
+        removed by the user: Umbrel stops sharing it and Macs set their copies aside. Anything
+        unreadable or ambiguous waits.
         """
         grants = self.mounted()  # Raises when Home itself is unavailable: nothing is decided then.
-        children = {}
-        for path in self.source_root.iterdir():
-            if not path.name.startswith(".") and not path.is_symlink() and path.is_dir():
-                children[tuple(folder_identity(path))] = path
+        shared = {f["slot"] for f in self.record["folders"]}
+        others = {}
+        for slot, value in grants.items():
+            if slot not in shared:
+                ids = marker_ids(value["path"])
+                for folder_id in ids or ():
+                    others.setdefault(folder_id, []).append(value["path"])
+                if ids is None:
+                    others.setdefault(None, []).append(value["path"])
+        # A folder renamed to a name Cache can't sync still holds its marker: wait, never remove.
+        waiting = set()
+        for name in self.unsupported:
+            ids = marker_ids(self.source_root / name)
+            waiting |= ids if ids is not None else {None}
         pending = (self.record.get("catalogPending") or {}).get("request", {}).get("id")
         changed = False
         for folder in list(self.record["folders"]):
-            if folder["id"] == pending:
-                continue
-            marker = folder.get("marker", ".cache-source-" + folder["id"])
-            at_name = grants.get(folder["slot"])
-            if at_name is not None:
+            if folder["id"] in waiting or None in waiting:
                 self.missing_since.pop(folder["id"], None)
-                if (at_name["path"] / marker).exists():
-                    current = folder_identity(at_name["path"])
-                    if folder.get("identity") != current:
-                        folder["identity"] = current
-                        changed = True
+                continue
+            if folder["id"] == pending or folder["slot"] in grants:
+                self.missing_since.pop(folder["id"], None)
                 continue  # Something sits at its name: never a rename or removal.
-            known = folder.get("identity")
-            if not known:
-                continue
-            moved = children.get(tuple(known))
-            if moved is not None:
+            moved = others.get(folder["id"], [])
+            if moved or None in others:
                 self.missing_since.pop(folder["id"], None)
-                slot = self.home_slot(moved.name)
-                if (valid_name(moved.name) and (moved / marker).exists()
-                        and not any(f["slot"] == slot for f in self.record["folders"])):
-                    self._rename_shared(folder, moved)
+                if len(moved) == 1 and not others.get(None):
+                    self._rename_shared(folder, moved[0])
                     changed = True
-                continue  # An unsupported new name waits for a supported one; nothing is removed.
-            shared = {f["slot"] for f in self.record["folders"]}
-            if any(slot not in shared and (value["path"] / ".stfolder").exists() for slot, value in grants.items()):
                 continue
             since = self.missing_since.setdefault(folder["id"], time.monotonic())
             if time.monotonic() - since < 60:
@@ -401,9 +424,7 @@ class Engine:
                              devices=devices, fsWatcherEnabled=True,
                              minDiskFree={"value": 1, "unit": "%"}, **HISTORY)
             folders.append(value)
-            # Remembered so a rename in Umbrel's Files app can be followed (see _follow_home_changes).
-            metadata.append({"id": folder_id, "slot": slot, "name": name, "marker": value["markerName"],
-                             "identity": folder_identity(path)})
+            metadata.append({"id": folder_id, "slot": slot, "name": name, "marker": value["markerName"]})
         config["folders"] = folders + [f for f in config["folders"] if f["id"] in channels]
         try:
             self.api("config", "PUT", config)

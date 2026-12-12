@@ -55,6 +55,8 @@ def run():
                          devices=[{'deviceID': mac.id}, {'deviceID': umbrel.device_id}])
             mac.api('config/folders', 'POST', value)
             lab.wait_for('download', lambda: len(list((photos / 'album').glob('*.txt'))) == COUNT, timeout=90)
+            import engine as companion
+            assert companion.marker_ids(home / 'Photos') == {shared['id']}, 'Syncthing names the folder ID in its marker'
             cursor = mac.api('events', since=0, timeout=1, events='LocalChangeDetected')
             since = cursor[-1]['id'] if cursor else 0
 

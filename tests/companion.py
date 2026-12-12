@@ -2,6 +2,7 @@
 import http.client
 import importlib.util
 import json
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -241,7 +242,10 @@ class GrantTests(unittest.TestCase):
             previous = {f['id'] for f in self.written['folders']} if self.written else set()
             for folder in body['folders']:
                 if folder['id'] not in previous and folder['markerName'] == '.stfolder':
+                    # Like Syncthing: the marker names its folder ID.
                     (Path(folder['path']) / '.stfolder').mkdir()
+                    (Path(folder['path']) / '.stfolder/syncthing-folder-abc123.txt').write_text(
+                        f"# This directory is a Syncthing folder marker.\n\nfolderID: {folder['id']}\n")
             self.written = body
             return None
         if endpoint == 'config':
@@ -279,7 +283,7 @@ class GrantTests(unittest.TestCase):
         self.assertTrue((self.source / '.stfolder').is_dir())
         self.assertFalse(list(self.source.glob('.cache-source-*')))
         self.engine._check_grants()
-        (self.source / '.stfolder').rmdir()
+        shutil.rmtree(self.source / '.stfolder')
         with self.assertRaises(ValueError): self.engine._check_grants()
         self.assertFalse((self.source / '.stfolder').exists())
 
@@ -307,7 +311,7 @@ class GrantTests(unittest.TestCase):
 
     def test_missing_marker_names_folder_without_recreating_marker(self):
         self.pair()
-        (self.source / '.stfolder').rmdir()
+        shutil.rmtree(self.source / '.stfolder')
         status = self.engine.status()
         self.assertEqual(status['engine'], 'stopped')
         self.assertIn('Documents', status['problem'])
@@ -330,7 +334,7 @@ class GrantTests(unittest.TestCase):
         self.pair()
         folder_id = self.written['folders'][0]['id']
         legacy = '.cache-source-' + folder_id
-        (self.source / '.stfolder').rmdir()
+        shutil.rmtree(self.source / '.stfolder')
         (self.source / legacy).write_text(folder_id)
         self.written['folders'][0]['markerName'] = legacy
         del self.engine.record['folders'][0]['marker']
@@ -432,8 +436,7 @@ class HomeCatalogTests(unittest.TestCase):
     def test_removal_in_umbrel_files_is_confirmed_before_stopping_sharing(self):
         self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
         gone = self.shared('Music')['id']
-        (self.source / 'Music' / '.stfolder').rmdir()
-        (self.source / 'Music').rmdir()
+        shutil.rmtree(self.source / 'Music')
         clock = [1000.0]
         with patch('engine.time.monotonic', lambda: clock[0]):
             self.engine._follow_home_changes()
@@ -447,9 +450,34 @@ class HomeCatalogTests(unittest.TestCase):
 
     def test_removal_is_never_inferred_while_a_marked_folder_is_unaccounted_for(self):
         self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
-        (self.source / 'Music' / '.stfolder').rmdir()
-        (self.source / 'Music').rmdir()
-        (self.source / 'Copied elsewhere' / '.stfolder').mkdir(parents=True)
+        shutil.rmtree(self.source / 'Music')
+        (self.source / 'Copied elsewhere' / '.stfolder').mkdir(parents=True)  # Unreadable: nothing is decided.
+        clock = [1000.0]
+        with patch('engine.time.monotonic', lambda: clock[0]):
+            self.engine._follow_home_changes()
+            clock[0] += 3600
+            self.engine._follow_home_changes()
+        self.assertIn('Music', {f['name'] for f in self.engine.record['folders']})
+        self.assertNotIn('removedFolders', self.engine.record)
+
+    def test_a_new_folder_carrying_another_folders_marker_is_never_mistaken_for_it(self):
+        self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        music, photos = self.shared('Music')['id'], self.shared('Photos')['id']
+        shutil.rmtree(self.source / 'Music')
+        # Linux may hand the deleted folder's inode to this copy; only the marker's folder ID counts.
+        shutil.copytree(self.source / 'Photos', self.source / 'Photos copy')
+        clock = [1000.0]
+        with patch('engine.time.monotonic', lambda: clock[0]):
+            self.engine._follow_home_changes()
+            clock[0] += 61
+            self.engine._follow_home_changes()
+        self.assertEqual(self.engine.record['removedFolders'], [music])
+        self.assertEqual(self.shared('Photos')['id'], photos)
+        self.assertNotIn('Photos copy', {f['name'] for f in self.engine.record['folders']})
+
+    def test_a_folder_renamed_to_an_unsupported_name_is_kept(self):
+        self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        (self.source / 'Music').rename(self.source / 'Mu:sic')
         clock = [1000.0]
         with patch('engine.time.monotonic', lambda: clock[0]):
             self.engine._follow_home_changes()

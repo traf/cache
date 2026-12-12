@@ -114,13 +114,13 @@ proves this with disposable engines.
 
 ## Changes made on Umbrel
 
-Umbrel remembers each shared folder's directory identity. A folder renamed in Umbrel's
-Files app, still holding its `.stfolder`, keeps its ID and is renamed on every Mac. A
-folder whose name and directory have both been gone from an available Home for a minute
-was removed by the user: Umbrel stops sharing it and Macs set their copies aside. A
-removal is never inferred while Home is unavailable, while the folder's identity is
-unknown, or while another unshared Home folder holds a `.stfolder`. A missing folder
-stops only itself; a Home folder with an unsupported name is skipped with a note.
+Umbrel identifies a moved folder by the folder ID Syncthing writes inside its
+`.stfolder`, never by name or inode number (Linux reuses those). A shared folder renamed
+in Umbrel's Files app keeps its ID and is renamed on every Mac. A folder missing from an
+available Home for a minute, with its marker nowhere in Home, was removed by the user:
+Umbrel stops sharing it and Macs set their copies aside. Anything unreadable or ambiguous
+waits, including a folder renamed to a name Cache can't sync. A missing folder stops only
+itself; a Home folder with an unsupported name is skipped with a note.
 
 ## Removed on another Mac
 
