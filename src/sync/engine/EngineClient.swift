@@ -16,6 +16,8 @@ public struct EngineEvent: Decodable, Sendable {
     public struct Details: Decodable, Sendable {
         public var folder: String?
         public var to: String?
+        /// For LocalChangeDetected: added, modified or deleted.
+        public var action: String?
     }
 }
 

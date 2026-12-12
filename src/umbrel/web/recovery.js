@@ -151,3 +151,19 @@ async function restoreVersion({folder, folderName, path}, version) {
 element('recovery-folder').addEventListener('change', () => { failure(); loadArchive(); });
 element('recovery-search').addEventListener('input', renderArchive);
 element('recovery-system').addEventListener('change', renderArchive);
+
+// Undo a mass deletion in one step: every file deleted from the chosen folder in the last day.
+element('recovery-folder').addEventListener('change', () => {
+  element('restore-deleted').disabled = !element('recovery-folder').value;
+});
+element('restore-deleted').addEventListener('click', async () => {
+  const folder = recoveryFolders.find(item => item.id === element('recovery-folder').value);
+  if (!folder || restoring || !confirm(`Restore every file deleted from “${folder.name}” in the last day?\n\nFiles that still exist aren’t replaced. Restored files sync to every Mac with this folder.`)) return;
+  restoring = true; element('restore-deleted').disabled = true; recoveryMessage('Restoring…');
+  try {
+    const result = await request('/api/recovery/restore-deleted', {folder: folder.id});
+    recoveryMessage(result.restored ? `Restored ${result.restored} file${result.restored === 1 ? '' : 's'}${result.failed ? `; ${result.failed} couldn’t be restored` : ''}.` : 'Nothing deleted in the last day.');
+    await loadArchive();
+  } catch (error) { recoveryMessage(error.message); }
+  finally { restoring = false; element('restore-deleted').disabled = !element('recovery-folder').value; }
+});

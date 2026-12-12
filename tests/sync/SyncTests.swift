@@ -123,6 +123,17 @@ final class SyncTests: XCTestCase {
         XCTAssertNotNil(coordinator.error)
     }
 
+    @MainActor
+    func testManyLocalDeletionsRaiseANoticeButAFewDoNot() async throws {
+        let few = SyncCoordinator(engine: DeletingEngine(count: SyncCoordinator.massDeletionThreshold - 1))
+        let many = SyncCoordinator(engine: DeletingEngine(count: SyncCoordinator.massDeletionThreshold + 20))
+        few.start(); many.start()
+        defer { few.stopMonitoring(); many.stopMonitoring() }
+        for _ in 0..<60 where many.massDeletions.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(many.massDeletions, ["photos": SyncCoordinator.massDeletionThreshold + 20])
+        XCTAssertEqual(few.massDeletions, [:])
+    }
+
     private func adapter(transport: any HTTPTransport, mappings: [FolderMapping] = []) throws -> SyncthingAdapter {
         try SyncthingAdapter(baseURL: URL(string: "http://127.0.0.1:8384")!, apiKey: "test-key", peerID: "peer", peerName: "Umbrel", mappings: mappings, transport: transport)
     }
@@ -145,4 +156,22 @@ private struct FailingEngine: EngineClient {
     func setPaused(_ paused: Bool) async throws { throw EngineError.http(503) }
     func events(since: Int) async throws -> [EngineEvent] { [] }
     func shutdown() async throws {}
+}
+
+/// Reports `count` local deletions in one folder once, then nothing.
+private actor DeletingEngine: EngineClient {
+    let count: Int
+    var sent = false
+    init(count: Int) { self.count = count }
+    func snapshot() async throws -> SyncSnapshot { SyncSnapshot(deviceName: "Umbrel", connection: .direct, folders: []) }
+    func setPaused(_ paused: Bool) async throws {}
+    func shutdown() async throws {}
+    func events(since: Int) async throws -> [EngineEvent] {
+        guard !sent else { return [] }
+        sent = true
+        let time = ISO8601DateFormatter().string(from: Date().addingTimeInterval(1))
+        let events = (1...count).map { ["id": $0, "type": "LocalChangeDetected", "time": time,
+                                        "data": ["folder": "photos", "action": "deleted"]] as [String: Any] }
+        return try JSONDecoder().decode([EngineEvent].self, from: JSONSerialization.data(withJSONObject: events))
+    }
 }

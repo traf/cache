@@ -8,6 +8,11 @@ public final class SyncCoordinator {
     public private(set) var error: String?
     public private(set) var refreshing = false
     public private(set) var recentlySyncingFolders: Set<String> = []
+    /// Folders where many files were deleted on this Mac within a few minutes, with how many.
+    /// Shown as a Dropbox-style notice pointing to Umbrel's one-step restore.
+    public private(set) var massDeletions: [String: Int] = [:]
+    public static let massDeletionThreshold = 100
+    private var deletions: [String: [Date]] = [:]
     public var recentlySyncing: Bool { !recentlySyncingFolders.isEmpty }
     public private(set) var phase: SyncPhase = .checking
     private let engine: any EngineClient
@@ -61,6 +66,9 @@ public final class SyncCoordinator {
                               time > latestEvent else { continue }
                         newestEvent = max(newestEvent, time)
                         changed = true
+                        if event.type == "LocalChangeDetected", event.data?.action == "deleted", let folder = event.data?.folder {
+                            deletions[folder, default: []].append(time)
+                        }
                         if let folder = event.data?.folder, activeFolders.contains(folder),
                            ["LocalIndexUpdated", "RemoteIndexUpdated", "ItemStarted", "ItemFinished"].contains(event.type)
                             || (event.type == "StateChanged" && event.data?.to == "syncing") {
@@ -68,6 +76,7 @@ public final class SyncCoordinator {
                         }
                     }
                     latestEvent = newestEvent
+                    noteDeletions()
                     if !activityFolders.isEmpty, error == nil, snapshot?.paused == false {
                         showActivity(in: activityFolders)
                     }
@@ -91,6 +100,23 @@ public final class SyncCoordinator {
         monitor?.cancel(); monitor = nil; phase = .checking
         clearActivity()
     }
+
+    /// Keep the last five minutes of local deletions per folder; a notice stays for an hour.
+    private func noteDeletions(now: Date = Date()) {
+        for (folder, times) in deletions {
+            let recent = times.filter { now.timeIntervalSince($0) < 300 }
+            deletions[folder] = recent.isEmpty ? nil : recent
+            if recent.count >= Self.massDeletionThreshold {
+                massDeletions[folder] = max(massDeletions[folder] ?? 0, recent.count)
+                massDeletionSeen[folder] = now
+            }
+        }
+        for (folder, seen) in massDeletionSeen where now.timeIntervalSince(seen) > 3600 {
+            massDeletions[folder] = nil
+            massDeletionSeen[folder] = nil
+        }
+    }
+    private var massDeletionSeen: [String: Date] = [:]
 
     private func showActivity(in folders: Set<String>) {
         activityReset?.cancel()

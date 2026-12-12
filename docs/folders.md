@@ -112,6 +112,30 @@ come back rather than be lost. A folder Umbrel no longer has stops syncing on th
 and keeps its files. Any other Umbrel identity is refused. `tests/reinstall-lab.py`
 proves this with disposable engines.
 
+## Changes made on Umbrel
+
+Umbrel remembers each shared folder's directory identity. A folder renamed in Umbrel's
+Files app, still holding its `.stfolder`, keeps its ID and is renamed on every Mac. A
+folder whose name and directory have both been gone from an available Home for a minute
+was removed by the user: Umbrel stops sharing it and Macs set their copies aside. A
+removal is never inferred while Home is unavailable, while the folder's identity is
+unknown, or while another unshared Home folder holds a `.stfolder`. A missing folder
+stops only itself; a Home folder with an unsupported name is skipped with a note.
+
+## Removed on another Mac
+
+When another Mac removes a folder, this Mac first asks its engine whether Umbrel
+received every change. If not, the copy is renamed in place to "Name (this Mac’s
+changes)" and syncs back as a new folder, like a Dropbox conflicted copy. Otherwise it
+goes to the Trash.
+
+## Mass deletions
+
+When 100 or more files are deleted from one folder on a Mac within five minutes, the
+menu shows a notice for an hour. Deletions still sync, as in Dropbox. **Recover files**
+on Umbrel can restore every file deleted from a folder in the last day in one step;
+files that still exist are never replaced. `tests/restore-lab.py` proves this.
+
 ## Version history and conflicts
 
 Umbrel keeps staggered versions of every change it receives for 30 days (`HISTORY` in

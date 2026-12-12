@@ -411,6 +411,62 @@ class HomeCatalogTests(unittest.TestCase):
         self.engine._check_grants()
         self.assertFalse(self.written['devices'][1]['autoAcceptFolders'])
 
+    def shared(self, name):
+        return next(f for f in self.engine.record['folders'] if f['name'] == name)
+
+    def test_rename_in_umbrel_files_is_followed_with_the_same_id(self):
+        self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        before = self.shared('Documents')['id']
+        (self.source / 'Documents' / 'keep.txt').write_text('keep')
+        (self.source / 'Documents').rename(self.source / 'Docs')
+        self.engine._check_grants()  # A renamed folder stops only itself.
+        self.assertEqual(self.engine.folder_problems, ['Documents'])
+        self.engine._follow_home_changes()
+        self.assertEqual(self.shared('Docs')['id'], before)
+        value = next(f for f in self.written['folders'] if f['id'] == before)
+        self.assertEqual((value['path'], value['label']), (str(self.source / 'Docs'), 'Docs'))
+        self.assertEqual((self.source / 'Docs' / 'keep.txt').read_text(), 'keep')
+        self.engine._check_grants()
+        self.assertEqual(self.engine.folder_problems, [])
+
+    def test_removal_in_umbrel_files_is_confirmed_before_stopping_sharing(self):
+        self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        gone = self.shared('Music')['id']
+        (self.source / 'Music' / '.stfolder').rmdir()
+        (self.source / 'Music').rmdir()
+        clock = [1000.0]
+        with patch('engine.time.monotonic', lambda: clock[0]):
+            self.engine._follow_home_changes()
+            self.assertIn(gone, {f['id'] for f in self.engine.record['folders']}, 'a moment of absence is not a removal')
+            clock[0] += 61
+            self.engine._follow_home_changes()
+        self.assertNotIn(gone, {f['id'] for f in self.engine.record['folders']})
+        self.assertNotIn(gone, {f['id'] for f in self.written['folders']})
+        self.assertEqual(self.engine.record['removedFolders'], [gone])
+        self.assertEqual(len(self.engine.record['folders']), 5)
+
+    def test_removal_is_never_inferred_while_a_marked_folder_is_unaccounted_for(self):
+        self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        (self.source / 'Music' / '.stfolder').rmdir()
+        (self.source / 'Music').rmdir()
+        (self.source / 'Copied elsewhere' / '.stfolder').mkdir(parents=True)
+        clock = [1000.0]
+        with patch('engine.time.monotonic', lambda: clock[0]):
+            self.engine._follow_home_changes()
+            clock[0] += 3600
+            self.engine._follow_home_changes()
+        self.assertIn('Music', {f['name'] for f in self.engine.record['folders']})
+        self.assertNotIn('removedFolders', self.engine.record)
+
+    def test_unsupported_home_name_is_skipped_without_stopping_sync(self):
+        self.engine.pair_home(PEER_ID, 'Test Mac', 'yes')
+        (self.source / 'a:b').mkdir()
+        self.assertEqual(len(self.engine.mounted()), 6)
+        self.assertEqual(self.engine.unsupported, ['a:b'])
+        self.engine.refresh_home()
+        self.assertTrue(self.engine.running)
+        self.assertIn('a:b', self.engine.status()['problem'])
+
     def test_hidden_files_and_symlinks_are_not_catalog_entries(self):
         (self.source / '.private').mkdir()
         (self.source / 'Outside').symlink_to(self.root, target_is_directory=True)

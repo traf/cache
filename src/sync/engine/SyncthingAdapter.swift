@@ -80,8 +80,14 @@ public actor SyncthingAdapter: EngineClient {
     }
 
     public func events(since: Int) async throws -> [EngineEvent] {
-        try await get("events", query: ["since": String(since), "timeout": "20"])
+        // LocalChangeDetected (file deletions on this Mac) is left out of Syncthing's default feed.
+        try await get("events", query: ["since": String(since), "timeout": "20", "events": Self.events])
     }
+
+    static let events = ["StateChanged", "LocalIndexUpdated", "RemoteIndexUpdated", "ItemStarted", "ItemFinished",
+                         "FolderSummary", "FolderCompletion", "FolderErrors", "FolderPaused", "FolderResumed",
+                         "DeviceConnected", "DeviceDisconnected", "DevicePaused", "DeviceResumed", "ConfigSaved",
+                         "LocalChangeDetected"].joined(separator: ",")
 
     public func shutdown() async throws { _ = try await request("system/shutdown", method: "POST") }
 

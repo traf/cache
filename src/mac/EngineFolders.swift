@@ -19,7 +19,7 @@ extension EngineSession {
         var saved = false
         record.folderIdentities = record.folderIdentities ?? [:]
         record.folderRequests = record.folderRequests ?? [:]
-        if includeCatalog, try followOtherMacs(&folders) { changed = true }
+        if includeCatalog, try await followOtherMacs(&folders) { changed = true }
         let removing = self.removing
         var missing: [PairingOffer.Folder] = []
         var replaced: [String] = []
@@ -140,7 +140,7 @@ extension EngineSession {
     /// This Mac's own requests in flight win. A rename moves the local folder within
     /// ~/Cache and never replaces anything already there. A removal stops syncing and
     /// records the copy for the Trash; finishTrashing moves it once the engine has let go.
-    private func followOtherMacs(_ folders: inout [[String: Any]]) throws -> Bool {
+    private func followOtherMacs(_ folders: inout [[String: Any]]) async throws -> Bool {
         guard let response = try umbrelResponse(), let shared = response.folders else { return false }
         let mine = Set(record.folderRequests?.keys.map { $0 } ?? [])
         var changed = false
@@ -149,6 +149,11 @@ extension EngineSession {
             if record.retained.contains(id) {
                 // Without a saved identity this Mac can't be sure which folder it is; leave it alone.
                 guard let anchor = record.folderIdentities?[id] else { continue }
+                if let metadata = offer?.folders.first(where: { $0.id == id }), try await umbrelLacksChanges(in: id) {
+                    try keepUnsyncedCopy(metadata, folders: &folders)
+                    changed = true
+                    continue
+                }
                 // Journal first: restore skips this folder and finishTrashing completes it.
                 record.trashing = (record.trashing ?? [:]).merging([id: anchor]) { $1 }
                 record.selected.remove(id)
@@ -176,6 +181,38 @@ extension EngineSession {
             changed = true
         }
         return changed
+    }
+
+    /// True when this Mac has files in a folder that Umbrel never received, or when that can't be
+    /// confirmed. Syncthing keeps reporting what the peer lacks even after it stops sharing.
+    private func umbrelLacksChanges(in id: String) async throws -> Bool {
+        guard let peer = offer?.deviceID,
+              let completion = try? await object("db/completion", query: ["folder": id, "device": peer]) else { return true }
+        return (completion["needItems"] as? Int ?? 1) > 0
+    }
+
+    /// Another Mac removed a folder while this Mac still had changes Umbrel never got. Rather than
+    /// sending them to the Trash, stop syncing the folder under its old ID and rename it in place, so
+    /// it syncs back as a new folder, like a Dropbox conflicted copy. Nothing is deleted.
+    private func keepUnsyncedCopy(_ metadata: PairingOffer.Folder, folders: inout [[String: Any]]) throws {
+        let marker = folders.first { $0["id"] as? String == metadata.id }?["markerName"] as? String ?? ".stfolder"
+        let path = try resolvedFolder(metadata, marker: marker)
+        let suffix = " (this Mac’s changes)"
+        let base = String(metadata.name.prefix(60 - suffix.count - 3)).trimmingCharacters(in: .whitespaces) + suffix
+        var destination = localRoot.appendingPathComponent(base, isDirectory: true)
+        var number = 2
+        while renamex_np(path.path, destination.path, UInt32(RENAME_EXCL)) != 0 {
+            guard errno == EEXIST, number < 100 else {
+                throw FolderChangeError(message: "\(metadata.name) was removed on another Mac, but this Mac has changes Umbrel never received. It was kept and stopped syncing.")
+            }
+            destination = localRoot.appendingPathComponent("\(base) \(number)", isDirectory: true)
+            number += 1
+        }
+        record.selected.remove(metadata.id)
+        record.retained.remove(metadata.id)
+        record.folderIdentities?.removeValue(forKey: metadata.id)
+        record.offer = try offer?.removing(metadata.id)
+        folders.removeAll { $0["id"] as? String == metadata.id }  // Saved with the engine change below.
     }
 
     /// Move copies of folders another Mac removed into the Trash, where they can be recovered.

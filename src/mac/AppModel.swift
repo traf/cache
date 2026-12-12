@@ -84,7 +84,14 @@ final class AppModel {
         }
     }
     var issues: [SyncIssue] {
-        folders.flatMap(\.issues) + (folderError.map {
+        let names = Dictionary(folders.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        // Dropbox-style notice: deletions sync everywhere, and Umbrel can undo them in one step.
+        let deleted = (coordinator?.massDeletions ?? [:]).sorted { $0.key < $1.key }.map { id, count in
+            SyncIssue(id: "deleted-" + id, title: "\(count.formatted()) files deleted from \(names[id] ?? "a folder")",
+                      detail: "The deletions synced to Umbrel and your other Macs. Umbrel keeps deleted files for 30 days.",
+                      action: "If you didn’t mean to, open Cache on Umbrel, choose Recover files and restore files deleted in the last day.")
+        }
+        return folders.flatMap(\.issues) + deleted + (folderError.map {
             [SyncIssue(id: "folder-catalog", title: "Folder change needs attention", detail: $0,
                        action: "Open Cache on Umbrel to check the folder connection.")]
         } ?? [])

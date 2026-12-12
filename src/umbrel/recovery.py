@@ -1,4 +1,6 @@
 """A narrow UI adapter for Syncthing's version listing and restoration."""
+from datetime import datetime, timezone
+
 import macs
 
 
@@ -52,3 +54,41 @@ def restore(engine, value):
     if errors:
         raise ValueError("Syncthing could not restore this version. Check folder access and available space.")
     return {"restored": True}
+
+
+def restore_deleted(engine, value):
+    """Bring back every file deleted from one folder in the last day, from Umbrel's history.
+
+    Dropbox-style undo for a mass deletion. Only files that are gone now come back (each at its
+    newest saved version); files that still exist are never replaced. Restored files sync to every
+    Mac that has the folder.
+    """
+    if not isinstance(value, dict) or set(value) != {"folder"} or not isinstance(value["folder"], str):
+        raise ValueError("Choose a folder first.")
+    files = versions(engine, value["folder"])["files"]
+    metadata = next(f for f in engine.record["folders"] if f["id"] == value["folder"])
+    root = engine.folder_path(metadata)
+    cutoff = datetime.now(timezone.utc).timestamp() - 24 * 3600
+    chosen = {}
+    for path, items in files.items():
+        if ("\\" in path or "\x00" in path or any(part in {"", ".", ".."} for part in path.split("/"))
+                or not isinstance(items, list) or not items):
+            continue
+        if (root / path).exists() or (root / path).is_symlink():
+            continue
+        newest = max(items, key=lambda item: when(item["versionTime"]))
+        if when(newest["versionTime"]) >= cutoff:
+            chosen[path] = newest["versionTime"]
+    if not chosen:
+        return {"restored": 0}
+    try:
+        errors = engine.api("folder/versions", "POST", chosen, folder=value["folder"], timeout=300)
+    except Exception:
+        raise ValueError("Restore could not be confirmed. Check the folder before trying again.") from None
+    if not isinstance(errors, dict):
+        raise ValueError("Restore could not be confirmed. Check the folder before trying again.")
+    return {"restored": len(chosen) - len(errors), "failed": len(errors)}
+
+
+def when(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()

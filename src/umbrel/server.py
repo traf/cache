@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.require_gateway():
             return
-        if self.path not in {"/api/connect", "/api/revoke", "/api/recovery/restore"}:
+        if self.path not in {"/api/connect", "/api/revoke", "/api/recovery/restore", "/api/recovery/restore-deleted"}:
             self.reply(404, b"Not found", "text/plain")
             return
         if (not hmac.compare_digest(self.headers.get("X-Cache-CSRF", ""), self.server.csrf)
@@ -114,9 +114,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.server.engine.revoke(value["deviceID"], value["consent"])
                 self.reply(200, json.dumps(result).encode(), "application/json")
                 return
-            if self.path == "/api/recovery/restore":
+            if self.path in {"/api/recovery/restore", "/api/recovery/restore-deleted"}:
                 with self.server.engine.lock:
-                    result = recovery.restore(self.server.engine, value)
+                    restore = recovery.restore if self.path == "/api/recovery/restore" else recovery.restore_deleted
+                    result = restore(self.server.engine, value)
                 self.reply(200, json.dumps(result).encode(), "application/json")
                 return
             if not isinstance(value, dict) or not {"deviceID", "name", "consent"} <= set(value) <= {"deviceID", "name", "consent", "previous"}:
@@ -137,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as error:
             self.reply(400, json.dumps({"error": str(error)}).encode(), "application/json")
         except Exception:
-            message = ("Restore could not be confirmed. Check the file before trying again." if self.path == "/api/recovery/restore"
+            message = ("Restore could not be confirmed. Check the file before trying again." if self.path.startswith("/api/recovery/")
                        else "The connection change could not be confirmed. Sync has stopped. Keep Cache app data in place and restart to retry." if self.path == "/api/revoke"
                        else "Setup could not finish. Keep Cache app data in place and restart to retry. Source files have not been removed.")
             self.reply(503, json.dumps({"error": message}).encode(), "application/json")
