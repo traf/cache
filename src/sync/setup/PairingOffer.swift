@@ -18,6 +18,20 @@ public struct PairingOffer: Codable, Sendable, Equatable {
         public init(id: String, name: String, bytes: Int64?) { self.id = id; self.name = name; self.bytes = bytes }
     }
 
+    /// The Umbrel installation that issued these folder IDs. It survives a reinstall of Cache on
+    /// Umbrel only when a Mac hands it back, which is how a new identity can resume the same folders.
+    public var installationID: String? {
+        guard let prefix = (catalogID ?? folders.first?.id).flatMap(FolderCatalog.prefix(for:)) else { return nil }
+        return String(prefix.dropFirst(6).dropLast())
+    }
+
+    /// What this Mac tells a reinstalled Umbrel so it can reuse the same folder IDs. Not secret.
+    public var reconnectHint: Data? {
+        struct Hint: Encodable { let installationID: String; let folders: [[String]] }
+        guard let installationID else { return nil }
+        return try? JSONEncoder().encode(Hint(installationID: installationID, folders: folders.map { [$0.id, $0.name] }))
+    }
+
     /// Syncthing authenticates the offering device. Refresh metadata only; accepting
     /// a folder and transferring files still requires the user's saved selection.
     public func refreshing(pending data: Data, sizes: [String: Int64] = [:]) throws -> Self {

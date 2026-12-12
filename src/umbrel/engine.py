@@ -23,6 +23,34 @@ DEVICE_ID = re.compile(r"[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}\Z")
 MAX_FOLDERS = 256
 
 
+# Umbrel is the hub, so it keeps the long history, like Dropbox's 30 days: staggered versions of
+# every change it receives, and every conflict copy (Syncthing deletes those beyond 10 by default).
+HISTORY = {"versioning": {"type": "staggered", "params": {"maxAge": str(30 * 24 * 3600)}}, "maxConflicts": -1}
+EARLIER_HISTORY = {"type": "simple", "params": {"keep": "5"}}
+
+
+def earlier_session(value):
+    """Validate a reconnecting Mac's memory of this Umbrel: its installation ID and folder IDs.
+
+    Nothing here is secret. IDs only label Home folders; files are matched by name on Umbrel,
+    and each Mac still follows its own folders by directory identity.
+    """
+    if not isinstance(value, dict) or set(value) != {"installationID", "folders"}:
+        raise ValueError("Open Cache from your Mac to connect.")
+    installation, folders = value["installationID"], value["folders"]
+    if not isinstance(installation, str) or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", installation) \
+            or not isinstance(folders, list) or len(folders) > 256:
+        raise ValueError("Open Cache from your Mac to connect.")
+    pattern = re.compile(re.escape(f"cache-{installation}-") + r"(?:[1-4]|home-[a-f0-9]{32}|local-[a-f0-9]{32})")
+    earlier = {}
+    for entry in folders:
+        if (not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str) or not pattern.fullmatch(entry[0])
+                or not valid_name(entry[1]) or entry[0] in earlier or entry[1] in earlier.values()):
+            raise ValueError("Open Cache from your Mac to connect.")
+        earlier[entry[0]] = entry[1]
+    return installation, earlier
+
+
 class FolderAccessError(ValueError):
     """A safe, actionable description of a failed folder access check."""
 
@@ -79,6 +107,38 @@ class Engine:
         self.problem = None
         self.catalog_stamp = None
 
+    def _extend_history(self):
+        """Move folders still on the original five-version default to the longer history.
+
+        Existing archived versions stay where they are; anything a user configured is left alone.
+        """
+        config = self.api("config")
+        ours = {f["id"] for f in self.record["folders"]}
+        changed = False
+        for folder in config["folders"]:
+            if folder["id"] in ours and folder.get("versioning", {}).get("type") == "simple" \
+                    and folder["versioning"].get("params") == EARLIER_HISTORY["params"]:
+                folder["versioning"] = dict(folder["versioning"], **HISTORY["versioning"])
+                folder["maxConflicts"] = HISTORY["maxConflicts"]
+                changed = True
+        if changed:
+            self.api("config", "PUT", config)
+
+    def _new_folder_id(self, slot, name):
+        """An ID for a newly shared Home folder.
+
+        IDs never repeat: a folder recreated under a removed folder's name, or under the
+        old name of a renamed folder, must not inherit that folder's ID, or replayed
+        requests and other Macs would treat the new folder as the old one.
+        """
+        taken = {f["id"] for f in self.record["folders"]} | set(self.record.get("removedFolders", []))
+        # After a reinstall, a Home folder still under its earlier name keeps its earlier ID.
+        earlier = next((i for i, n in self.record.get("earlierFolders", {}).items() if n == name and i not in taken), None)
+        if earlier:
+            return earlier
+        prefix = f"cache-{self.record['installationID']}-"
+        return prefix + slot if prefix + slot not in taken else prefix + "home-" + uuid.uuid4().hex
+
     @staticmethod
     def home_slot(name):
         return "home-" + hashlib.sha256(name.encode()).hexdigest()[:32]
@@ -133,6 +193,7 @@ class Engine:
                     return
                 self._audit()
                 self._start()
+                self._extend_history()
                 Catalog.refresh_all(self)
             except FolderAccessError as error:
                 self.stop()
@@ -141,10 +202,14 @@ class Engine:
                 self.stop()
                 self.problem = "Cache could not restore its private configuration or folder grants. Files have been left in place. Restore the original grants before restarting."
 
-    def enable(self, consent):
+    def enable(self, consent, previous=None):
+        """Create the engine identity. `previous` is what a reconnecting Mac remembers about this
+        Umbrel before Cache was reinstalled: reusing its folder IDs lets every Mac resume the same
+        folders, indexes and versions instead of meeting them as new, already-populated folders."""
         with self.lock:
             if consent != "yes":
                 raise ValueError("Confirm identity creation and encrypted connections first.")
+            installation, earlier = earlier_session(previous) if previous is not None else (str(uuid.uuid4()), {})
             if self.record is not None or self.home.exists():
                 raise ValueError("An identity already exists. Keep its data in place and restart Cache to recover it.")
             if self.data.is_symlink():
@@ -177,7 +242,9 @@ class Engine:
                 ET.SubElement(options, "listenAddress").text = address
             tree.write(self.home / "config.xml")
             (self.home / "config.xml").chmod(0o600)
-            self.record = {"version": 1, "deviceID": self.device_id, "installationID": str(uuid.uuid4()), "peers": [], "folders": []}
+            self.record = {"version": 1, "deviceID": self.device_id, "installationID": installation, "peers": [], "folders": []}
+            if earlier:
+                self.record["earlierFolders"] = earlier
             self._save()
             self._read_identity()
             self._start()
@@ -253,13 +320,13 @@ class Engine:
         for slot, name in selected.items():
             path = grants[slot]["path"]
             prior = next((f for f in self.record["folders"] if f["slot"] == slot), None)
-            folder_id = prior["id"] if prior else f"cache-{self.record['installationID']}-{slot}"
+            folder_id = prior["id"] if prior else self._new_folder_id(slot, name)
             value = existing.get(folder_id)
             if value is None:
                 value = self.api("config/defaults/folder")
                 value.update(id=folder_id, label=name, path=str(path), markerName=".stfolder", type="sendreceive", paused=False,
                              devices=devices, fsWatcherEnabled=True,
-                             minDiskFree={"value": 1, "unit": "%"}, versioning={"type": "simple", "params": {"keep": "5"}})
+                             minDiskFree={"value": 1, "unit": "%"}, **HISTORY)
             folders.append(value)
             metadata.append({"id": folder_id, "slot": slot, "name": name, "marker": value["markerName"]})
         config["folders"] = folders + [f for f in config["folders"] if f["id"] in channels]

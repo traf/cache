@@ -41,7 +41,7 @@ Raw container checks do not prove Umbrel installation, gateway behavior or nativ
 
 Each release renders `src/umbrel/cache` into [traf/cache-umbrel](https://github.com/traf/cache-umbrel) with `scripts/umbrel-store.py`: app ID `traf-cache`, the release's `ghcr.io/traf/cache` image pinned by digest and the embedded icon. umbrelOS checks the store and offers the update in its App Store, so no SSH or Docker is needed. The workflow writes there with a deploy key limited to that repository and refuses to publish until the image is public.
 
-Switching from a private install: uninstall it on Umbrel first (both use the same ports), then install from the store and approve your Mac again. Home folders stay in place; only the Umbrel app's pairing data is new.
+Switching from a private install: update each Mac to Cache 1.4 or later, uninstall the private app on Umbrel (both use the same ports), install from the store, then choose **Reconnect this Mac**. The new install reuses the Mac's folder IDs, so folders resume without downloading again (see [folders](folders.md#reinstalling-cache-on-umbrel)).
 
 ## Store validation
 

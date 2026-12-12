@@ -22,6 +22,7 @@ extension EngineSession {
         if includeCatalog, try followOtherMacs(&folders) { changed = true }
         let removing = self.removing
         var missing: [PairingOffer.Folder] = []
+        var replaced: [String] = []
         // Record identities even before the companion supports the catalog. This
         // lets later renames be recognized for native .stfolder installations.
         for metadata in initial.folders where record.retained.contains(metadata.id) && !removing.contains(metadata.id) {
@@ -38,6 +39,15 @@ extension EngineSession {
             let path: URL
             do { path = try resolvedFolder(metadata, marker: marker) } catch EngineError.missingFolder {
                 missing.append(metadata)
+                continue
+            } catch SetupError.unsafeConfiguration where record.selected.contains(metadata.id) {
+                // A different folder now sits at this path, e.g. restored from a backup with its .stfolder.
+                // Syncing it would push its older contents and deletions everywhere, so stop it here and
+                // keep both copies until the user turns it back on.
+                record.selected.remove(metadata.id)
+                folders[index]["paused"] = true
+                replaced.append(metadata.name)
+                changed = true
                 continue
             }
             missingSince.removeValue(forKey: metadata.id)
@@ -82,6 +92,9 @@ extension EngineSession {
                 try persist()
             } catch { _ = await stop(); throw error }
         } else if saved { try persist() }
+        if !replaced.isEmpty {
+            throw FolderChangeError(message: "\(replaced.joined(separator: ", ")) in ~/Cache was replaced by a different folder, so it stopped syncing. Nothing changed on Umbrel. Turn it back on to sync this copy.")
+        }
         try finishTrashing()
         guard includeCatalog, let catalogID = offer?.catalogID else { return changed }
         guard try await configureCatalog(id: catalogID) else { return changed }
@@ -314,6 +327,8 @@ extension EngineSession {
         folder["devices"] = [["deviceID": identity.deviceID], ["deviceID": offer.deviceID]]
         folder["minDiskFree"] = ["value": 1, "unit": "%"]
         folder["versioning"] = ["type": "simple", "params": ["keep": "5"]]
+        // Keep every conflict copy; Syncthing deletes those beyond 10 by default.
+        folder["maxConflicts"] = -1
         let updated = try offer.replacing(.init(id: request.id, name: path.lastPathComponent, bytes: nil))
         folders.append(folder); config["folders"] = folders
         do {

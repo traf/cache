@@ -7,6 +7,10 @@ const deviceID = parameters.get('deviceID') || '';
 const name = (parameters.get('name') || 'Mac').slice(0, 60);
 const supported = parameters.get('handoff') === '3';
 const managingFolders = parameters.get('mode') === 'folders';
+// A reconnecting Mac's memory of this Umbrel's folder IDs, so a reinstalled Cache can resume them.
+const previous = (() => {
+  try { return JSON.parse(atob((parameters.get('previous') || '').replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
+})();
 const pending = /^[a-f0-9]{64}$/.test(secret) && /^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$/.test(deviceID);
 // The handoff secret never goes to the server, referrer, or persistent storage.
 history.replaceState(null, '', recoveryPage && !pending ? '/recover' : '/');
@@ -127,7 +131,7 @@ element('pair-form').addEventListener('submit', async event => {
   if (Date.now() >= expires) { buttons(); failure(expired); return; }
   busy = true; buttons(); failure();
   try {
-    const {offer} = await request('/api/connect', {deviceID, name, consent: 'yes'});
+    const {offer} = await request('/api/connect', {deviceID, name, consent: 'yes', ...(previous ? {previous} : {})});
     await handoff(offer);
   } catch (error) { failure(error.message); }
   finally { busy = false; buttons(); }

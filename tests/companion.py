@@ -93,7 +93,7 @@ class CompanionTests(unittest.TestCase):
         with self.request('/api/connect', body={'consent': 'yes', 'deviceID': PEER_ID, 'name': 'My Mac'}, csrf=self.server.csrf,
                           extra={'Origin': self.origin}) as response:
             self.assertEqual(response.status, 200)
-        self.engine.enable.assert_called_once_with('yes')
+        self.engine.enable.assert_called_once_with('yes', None)
 
     def test_rejects_malformed_pairing_before_engine_access(self):
         self.denied(400, '/api/connect', body={'folders': '/Home'}, csrf=self.server.csrf)

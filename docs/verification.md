@@ -28,6 +28,7 @@ python3 tests/pairing-lab.py
 python3 tests/catalog-lab.py
 python3 tests/connections-lab.py
 python3 tests/macs-lab.py
+python3 tests/reinstall-lab.py
 python3 tests/sync-lab.py
 ```
 

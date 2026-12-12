@@ -132,6 +132,13 @@ final class EngineSession {
     func pair(_ offer: PairingOffer) async throws {
         guard let identity else { throw SetupError.unsafeConfiguration }
         let verified = try PairingOffer.decode(JSONEncoder().encode(offer), for: identity.deviceID)
+        if let previous = record.offer, previous.deviceID != verified.deviceID {
+            // Cache was reinstalled on Umbrel: a new identity for the same installation, which reused
+            // this Mac's folder IDs. Any other Umbrel identity is refused.
+            guard let installation = previous.installationID, installation == verified.installationID else { throw SetupError.invalidOffer }
+            try await moveToReinstalledUmbrel(from: previous, to: verified)
+            return
+        }
         if let previous = record.offer {
             // An authenticated refresh may add offers, never swap peers or rename/remove existing roots.
             guard previous.deviceID == verified.deviceID,
@@ -153,6 +160,52 @@ final class EngineSession {
             try await write("config/devices", method: "POST", object: device)
             record.offer = verified
             record.catalogLoaded = true
+            try persist()
+        }
+        catch { await process.stop(); throw error }
+    }
+
+    /// Point every folder at Umbrel's new identity after Cache was reinstalled there.
+    ///
+    /// Folder IDs, indexes, markers, selections and versions stay, so nothing is downloaded again and
+    /// nothing is merged as new. A folder Umbrel no longer has stops syncing here and keeps its files.
+    private func moveToReinstalledUmbrel(from previous: PairingOffer, to verified: PairingOffer) async throws {
+        var config = try await object("config")
+        guard var folders = config["folders"] as? [[String: Any]], var devices = config["devices"] as? [[String: Any]] else {
+            throw SetupError.unsafeConfiguration
+        }
+        let kept = Set(verified.folders.map(\.id))
+        var device = try await object("config/defaults/device")
+        device["deviceID"] = verified.deviceID
+        device["name"] = verified.deviceName
+        device["addresses"] = ["dynamic"]
+        device["introducer"] = false
+        device["autoAcceptFolders"] = false
+        devices.removeAll { $0["deviceID"] as? String == previous.deviceID }
+        devices.append(device)
+        folders = folders.compactMap { folder in
+            guard let id = folder["id"] as? String, id == previous.catalogID || kept.contains(id) else { return nil }
+            var folder = folder
+            folder["devices"] = (folder["devices"] as? [[String: Any]] ?? []).map {
+                $0["deviceID"] as? String == previous.deviceID ? ["deviceID": verified.deviceID] : $0
+            }
+            return folder
+        }
+        config["folders"] = folders
+        config["devices"] = devices
+        var next = verified
+        if next.catalogID == nil { next.catalogID = previous.catalogID }
+        let dropped = record.retained.subtracting(kept)
+        do {
+            try await write("config", method: "PUT", object: config)
+            record.offer = next
+            record.catalogLoaded = true
+            record.selected.formIntersection(kept)
+            record.retained.formIntersection(kept)
+            for id in dropped {
+                record.folderIdentities?.removeValue(forKey: id)
+                record.folderRequests?.removeValue(forKey: id)
+            }
             try persist()
         }
         catch { await process.stop(); throw error }
@@ -274,6 +327,8 @@ final class EngineSession {
             value["fsWatcherEnabled"] = true
             value["minDiskFree"] = ["value": 1, "unit": "%"]
             value["versioning"] = ["type": "simple", "params": ["keep": "5"]]
+            // Keep every conflict copy; Syncthing deletes those beyond 10 by default.
+            value["maxConflicts"] = -1
             next.append(value)
         }
         try installIgnoreRules(for: next.filter { $0["id"] as? String != offer.catalogID }.compactMap { $0["path"] as? String }.map { URL(fileURLWithPath: $0, isDirectory: true) })

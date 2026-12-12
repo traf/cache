@@ -105,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 16_384:
+            if not 0 < size <= 65_536:
                 raise ValueError("The setup request is too large or empty.")
             value = json.loads(self.rfile.read(size))
             if self.path == "/api/revoke":
@@ -119,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = recovery.restore(self.server.engine, value)
                 self.reply(200, json.dumps(result).encode(), "application/json")
                 return
-            if not isinstance(value, dict) or set(value) != {"deviceID", "name", "consent"}:
+            if not isinstance(value, dict) or not {"deviceID", "name", "consent"} <= set(value) <= {"deviceID", "name", "consent", "previous"}:
                 raise ValueError("Invalid setup request.")
             device_id, name = value["deviceID"], value["name"]
             if not isinstance(device_id, str) or not DEVICE_ID.fullmatch(device_id) or not valid_name(name):
@@ -129,7 +129,8 @@ class Handler(BaseHTTPRequestHandler):
             # Approve and return that same peer's offer as one serialized operation.
             with self.server.engine.lock:
                 if not self.server.engine.running:
-                    self.server.engine.enable("yes")
+                    # Only a brand-new identity takes a reconnecting Mac's earlier folder IDs.
+                    self.server.engine.enable("yes", value.get("previous"))
                 self.server.engine.pair_home(device_id, name, "yes")
                 offer = self.server.engine.export(device_id)
             self.reply(200, json.dumps({"offer": offer}).encode(), "application/json")

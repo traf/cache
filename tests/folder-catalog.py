@@ -81,7 +81,8 @@ class FolderCatalogTests(unittest.TestCase):
         folder = self.config["folders"][0]
         self.assertEqual(folder["id"], request["id"])
         self.assertTrue(folder["paused"])
-        self.assertEqual(folder["versioning"]["params"]["keep"], "5")
+        self.assertEqual(folder["versioning"]["type"], "staggered")
+        self.assertEqual(folder["maxConflicts"], -1)
         self.assertTrue((self.home / "docs/.stfolder").is_dir())
         self.assertFalse((self.home / "documents").exists())
         self.assertEqual((self.home / "docs/draft.txt").read_text(), "keep")
@@ -138,6 +139,48 @@ class FolderCatalogTests(unittest.TestCase):
         self.assertEqual(self.engine.record["folders"], [])
         self.assertNotIn("catalogPending", self.engine.record)
         self.assertNotIn(".cache-removed", {v["path"].name for v in self.engine.mounted().values()})
+
+    def test_replayed_removal_never_touches_a_folder_recreated_under_its_name(self):
+        removal = self.shared()
+        self.catalog.configure()
+        (self.catalog.path / "mac.json").write_text(json.dumps({"version": 1, "deviceID": PEER, "requests": [removal]}))
+        self.catalog.refresh()
+        self.assertEqual(len(self.removed()), 1)
+        # The Mac hasn't cleared its request yet, and a folder with the same ID and name is shared again.
+        self.catalog.apply(dict(self.request("life-backups"), id=removal["id"]))
+        (self.home / "life-backups" / "new.txt").write_text("new")
+        self.catalog.refresh()
+        self.catalog.refresh()
+        self.assertEqual((self.home / "life-backups" / "new.txt").read_text(), "new")
+        self.assertEqual(len(self.removed()), 1)
+        response = json.loads((self.catalog.path / "umbrel.json").read_text())
+        self.assertEqual([r["token"] for r in response["replies"]], [removal["token"]])
+        self.assertNotIn("error", response["replies"][0])
+
+    def test_history_upgrade_keeps_custom_settings_and_skips_other_folders(self):
+        old = {"type": "simple", "params": {"keep": "5"}, "cleanupIntervalS": 3600}
+        self.engine.record["folders"] = [{"id": PREFIX + "1"}, {"id": PREFIX + "2"}]
+        self.config = {"folders": [
+            {"id": PREFIX + "1", "path": str(self.home), "markerName": ".stfolder", "versioning": copy.deepcopy(old), "maxConflicts": 10},
+            {"id": PREFIX + "2", "path": str(self.home), "markerName": ".stfolder", "versioning": {"type": "trashcan", "params": {"cleanoutDays": "9"}}},
+            {"id": "someone-else", "path": str(self.home), "markerName": ".stfolder", "versioning": copy.deepcopy(old)}]}
+        self.engine._extend_history()
+        upgraded, custom, other = self.config["folders"]
+        self.assertEqual(upgraded["versioning"], {"type": "staggered", "params": {"maxAge": "2592000"}, "cleanupIntervalS": 3600})
+        self.assertEqual(upgraded["maxConflicts"], -1)
+        self.assertEqual(custom["versioning"]["type"], "trashcan")
+        self.assertEqual(other["versioning"], old)
+
+    def test_new_home_folder_ids_never_reuse_removed_or_renamed_ids(self):
+        slot = self.engine.home_slot("Photos")
+        self.assertEqual(self.engine._new_folder_id(slot, "Photos"), PREFIX + slot)
+        self.engine.record["removedFolders"] = [PREFIX + slot]
+        fresh = self.engine._new_folder_id(slot, "Photos")
+        self.assertRegex(fresh, "^" + PREFIX + "home-[a-f0-9]{32}$")
+        self.assertNotEqual(fresh, self.engine._new_folder_id(slot, "Photos"))
+        self.engine.record["removedFolders"] = []
+        self.engine.record["folders"] = [{"id": PREFIX + slot, "slot": self.engine.home_slot("Pics"), "name": "Pics"}]
+        self.assertNotEqual(self.engine._new_folder_id(slot, "Photos"), PREFIX + slot)
 
     def test_every_mac_hears_about_removals_and_current_names(self):
         removal = self.shared()

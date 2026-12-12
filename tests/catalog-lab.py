@@ -129,7 +129,7 @@ def run():
             (docs / 'after-rename.txt').write_text('rename still syncs')
             mac.api('db/scan', 'POST', folder=doc_id)
             lab.wait_for('transfer after rename', lambda: lab.matches(sources / 'docs', 'after-rename.txt', b'rename still syncs'))
-            assert engine.api('config/folders/' + doc_id)['versioning']['params']['keep'] == '5'
+            assert engine.api('config/folders/' + doc_id)['versioning']['type'] == 'staggered'
             print('PASS local rename, remote rename, unchanged folder ID and working transfers', flush=True)
 
             code = mac.files / 'code'

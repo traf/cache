@@ -161,10 +161,19 @@ class Catalog:
                     or request["token"] in tokens or request["id"] in ids):
                 raise ValueError("The folder request could not be verified.")
             tokens.add(request["token"]); ids.add(request["id"])
+        # Requests stay in mac.json until the Mac sees its reply, so each is replayed many times.
+        # Apply each token once: a replay must never act on a folder that later took its name.
+        handled = engine.record.setdefault("handledRequests", [])
         for request in value["requests"]:
             reply = {k: request[k] for k in ("token", "id", "name")}
+            if request["token"] in handled:
+                replies.append(reply)
+                continue
             try:
                 self.apply(request)
+                handled.append(request["token"])
+                del handled[:-1024]
+                engine._save()
             except (ValueError, OSError) as error:
                 if engine.record.get("catalogPending"):
                     # Stop on an uncertain write. Never process a second operation
@@ -184,7 +193,7 @@ class Catalog:
             atomic_json(output, response)
 
     def apply(self, request):
-        from engine import valid_name
+        from engine import HISTORY, valid_name
         engine = self.engine
         if not valid_name(request["name"]):
             raise ValueError("Choose an ordinary folder name.")
@@ -252,7 +261,7 @@ class Catalog:
                               fsWatcherEnabled=True, devices=[{"deviceID": d} for d in
                               sorted({engine.device_id} | macs.approved_ids(engine.record))],
                               minDiskFree={"value": 1, "unit": "%"},
-                              versioning={"type": "simple", "params": {"keep": "5"}})
+                              **HISTORY)
                 config["folders"].append(folder)
         folder.update(label=request["name"], path=str(destination))
         engine.api("config", "PUT", config)

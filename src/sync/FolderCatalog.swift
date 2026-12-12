@@ -119,7 +119,8 @@ public enum FolderCatalog {
         guard let volume = anchor.volumeUUID, let current = try? Identity.read(root),
               rootAnchor.matches(current), current.volumeUUID == volume,
               (try? FileManager.default.attributesOfItem(atPath: root.appendingPathComponent(folder.name).path)) == nil,
-              let children = try? directories(in: root) else { return false }
+              // A rename to a name Cache can't sync (too long, leading dot, "/") is still a rename, not a removal.
+              let children = try? directories(in: root, includingUnsupportedNames: true) else { return false }
         return !children.contains { (try? Identity.read($0)).map(anchor.matches) == true }
     }
 
@@ -130,11 +131,11 @@ public enum FolderCatalog {
         return String(folderID.prefix(43))
     }
 
-    public static func directories(in root: URL) throws -> [URL] {
+    public static func directories(in root: URL, includingUnsupportedNames: Bool = false) throws -> [URL] {
         guard FolderSafety.hasNoSymlinkComponents(root) else { throw FolderSafety.Violation.invalidRoot }
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             .filter { url in
-                guard PairingOffer.validFolderName(url.lastPathComponent) else { return false }
+                guard includingUnsupportedNames || PairingOffer.validFolderName(url.lastPathComponent) else { return false }
                 let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                 return values.isDirectory == true && values.isSymbolicLink != true
             }

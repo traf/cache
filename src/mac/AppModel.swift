@@ -153,7 +153,8 @@ final class AppModel {
         guard let deviceID else { return }
         do {
             let request = BrowserPairing(deviceID: deviceID)
-            let url = try request.browserURL(host: host, name: Host.current().localizedName ?? "My Mac", managingFolders: managingFolders)
+            let url = try request.browserURL(host: host, name: Host.current().localizedName ?? "My Mac", managingFolders: managingFolders,
+                                             remembering: session?.offer)
             browserPairing = request
             browserPairingURL = url
             refreshingFolders = managingFolders

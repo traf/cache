@@ -98,6 +98,31 @@ versions and files on every device; the other Macs keep syncing. A lost Mac keep
 any copies it already has. **Reconnect this Mac** in Cache requests a new Umbrel
 approval; each new Mac is explicitly approved and selects its downloads.
 
+## Reinstalling Cache on Umbrel
+
+Uninstalling Cache on Umbrel removes only its app data (identity, index, pairings);
+Home folders stay. After reinstalling, **Reconnect this Mac** sends what the Mac
+remembers: the installation ID and each folder's ID and name. A brand-new Umbrel
+identity reuses those IDs for Home folders still under the same name
+(`earlier_session` in `src/umbrel/engine.py`), and the Mac moves its folders to the
+new identity without changing IDs, indexes, markers, selections or versions
+(`moveToReinstalledUmbrel`). Nothing downloads again. Edits made on either side while
+Cache was gone sync; identical files don't conflict; a file deleted during the gap may
+come back rather than be lost. A folder Umbrel no longer has stops syncing on the Mac
+and keeps its files. Any other Umbrel identity is refused. `tests/reinstall-lab.py`
+proves this with disposable engines.
+
+## Version history and conflicts
+
+Umbrel keeps staggered versions of every change it receives for 30 days (`HISTORY` in
+`src/umbrel/engine.py`); folders still on the original five-version default move to it on
+restart, and custom settings are left alone. Macs keep five versions. Every conflict copy
+is kept on all devices (`maxConflicts` -1). Home folder IDs never repeat, and each Mac
+request applies once, so a folder recreated under a removed or renamed folder's name is
+never mistaken for it. A Mac folder replaced at its path (for example restored from a
+backup with its `.stfolder`) stops syncing until the user turns it back on, and a rename
+to a name Cache can't sync is never treated as a removal.
+
 ## Several Macs
 
 Up to 8 Macs can sync with one Umbrel. Each picks its own folders. Every shared

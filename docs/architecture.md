@@ -57,7 +57,7 @@ Engine updates ship with reviewed Cache releases. Self-updating binaries would i
 ## Prototype limits
 
 - Up to 8 Macs per Umbrel; up to 256 Home folders
-- Reset/revocation still needs a dedicated flow; legacy empty approvals need one Home approval
+- Reinstalling Cache on Umbrel is handled by reconnecting (see [folders](folders.md#reinstalling-cache-on-umbrel)); legacy empty approvals need one Home approval
 - Basic real-device download has been observed; separate-network relays, conflicts, removal and recovery need broader verification
 - No published image, store submission, Mac signing/notarization or independent security review
 - Private SSH delivery is development tooling, not the distribution/update system for users

@@ -22,7 +22,7 @@ public struct BrowserPairing {
         expires = now.addingTimeInterval(300)
     }
 
-    public func browserURL(host: String, name: String, managingFolders: Bool = false) throws -> URL {
+    public func browserURL(host: String, name: String, managingFolders: Bool = false, remembering earlier: PairingOffer? = nil) throws -> URL {
         guard !host.isEmpty, !host.contains(where: { $0.isWhitespace }),
               var url = URLComponents(string: "http://\(host):3453/"),
               url.host == host, url.user == nil, url.password == nil else { throw SetupError.invalidOffer }
@@ -32,6 +32,11 @@ public struct BrowserPairing {
                                URLQueryItem(name: "mode", value: managingFolders ? "folders" : "pair"),
                                URLQueryItem(name: "handoff", value: "3"),
                                URLQueryItem(name: "expires", value: String(Int(expires.timeIntervalSince1970 * 1000)))]
+        if let hint = earlier?.reconnectHint {
+            // If Cache was reinstalled on Umbrel, its new identity reuses these folder IDs.
+            fragment.queryItems?.append(URLQueryItem(name: "previous", value: hint.base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")))
+        }
         url.percentEncodedFragment = fragment.percentEncodedQuery
         guard let result = url.url else { throw SetupError.invalidOffer }
         return result

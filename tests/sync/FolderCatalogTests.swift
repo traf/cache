@@ -63,6 +63,12 @@ final class FolderCatalogTests: XCTestCase {
         let renamed = root.appendingPathComponent("backups")
         try FileManager.default.moveItem(at: folder, to: renamed)
         XCTAssertFalse(departed(), "a rename inside Cache is followed, not removed")
+        for unsupported in [".hidden", String(repeating: "a", count: 61), "a:b"] {
+            let moved = root.appendingPathComponent(unsupported)
+            try FileManager.default.moveItem(at: renamed, to: moved)
+            XCTAssertFalse(departed(), "a rename to \(unsupported) is still a rename, not a removal")
+            try FileManager.default.moveItem(at: moved, to: renamed)
+        }
         let outside = base.appendingPathComponent("life-backups")
         try FileManager.default.moveItem(at: renamed, to: outside)
         XCTAssertTrue(departed(), "moved out of Cache")
