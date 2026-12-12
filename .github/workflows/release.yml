@@ -90,7 +90,8 @@ jobs:
   mac:
     name: Mac app and Umbrel store
     needs: [prepare, checks, image]
-    runs-on: macos-26
+    # Xcode 26 fails to link the universal (Intel) build; Xcode 27 matches local releases.
+    runs-on: xcode-27
     timeout-minutes: 60
     environment: release
     permissions:
