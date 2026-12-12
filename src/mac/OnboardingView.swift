@@ -32,7 +32,7 @@ struct OnboardingView: View {
         // so the welcome content isn't pushed down by an otherwise empty row.
         .overlay(alignment: .topTrailing) {
             CacheMenu(model: model, navigate: navigate)
-                .padding([.top, .trailing], CacheTheme.headerInset - CacheTheme.inset)
+                .padding(.top, CacheTheme.headerInset - CacheTheme.inset)
         }
     }
 }

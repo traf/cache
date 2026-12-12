@@ -16,6 +16,11 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     }
 
     func start(installation: AppInstallation, bundle: Bundle = .main) {
+        if Preview.enabled {
+            enabled = true
+            driver.preview(Preview.version)
+            return
+        }
         guard updater == nil, !installation.required,
               bundle.object(forInfoDictionaryKey: "CacheUpdatesEnabled") as? Bool == true,
               let feed = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String,
@@ -26,10 +31,10 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         self.feed = architectureFeed
         do {
             try updater.start()
-            // Look once a day in the background. Downloading and installing
-            // always waits for the user's click; no system profile is sent.
+            // Look hourly in the background (Sparkle's minimum) and when the panel opens.
+            // Downloading and installing always waits for the user's click; no system profile is sent.
             updater.automaticallyChecksForUpdates = true
-            updater.updateCheckInterval = 86_400
+            updater.updateCheckInterval = 3_600
             updater.automaticallyDownloadsUpdates = false
             updater.sendsSystemProfile = false
             self.updater = updater
@@ -40,7 +45,16 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
         }
     }
 
+    /// Quietly look for an update when the panel opens, at most every 15 minutes, so the
+    /// "Update to …" button appears without waiting for the hourly check.
+    func checkInBackground() {
+        guard enabled, let updater, updater.canCheckForUpdates, driver.phase == .idle,
+              updater.lastUpdateCheckDate.map({ Date().timeIntervalSince($0) > 900 }) ?? true else { return }
+        updater.checkForUpdatesInBackground()
+    }
+
     func check() {
+        if Preview.enabled { return driver.preview(Preview.version) }
         guard enabled, let updater, updater.canCheckForUpdates else { return }
         updater.checkForUpdates()
     }

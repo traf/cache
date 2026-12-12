@@ -7,7 +7,8 @@ Native, quiet and consistent. Use real state, short labels and generous spacing.
 - Every Mac screen stays inside `MenuBarPanel`; no standalone windows or duplicate screens.
 - `MenuBarController` owns one borderless AppKit panel anchored to the status item. No system `MenuBarExtra` frame.
 - The panel draws the glass: 400-point width, 36-point corners, dark appearance and `#202020` under Reduce Transparency.
-- Fit available height. Keep headings/actions visible and scroll the overflowing body with native indicators; no hidden fixed-height viewport or spacer-driven gaps.
+- Fit available height. Keep headings/actions visible and scroll the overflowing body with native indicators; no spacer-driven gaps. The status folder list shows at most 4.5 rows and scrolls, with a soft native edge.
+- Header, content and footer share one column at the panel inset; only the header sits closer to the top edge.
 
 ## Controls
 

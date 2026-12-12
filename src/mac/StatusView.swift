@@ -19,7 +19,18 @@ struct StatusView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                CacheMenu(model: model, navigate: navigate)
+                HStack(spacing: 8) {
+                    if model.updates.driver.offersUpdate, let version = model.updates.driver.availableVersion {
+                        Button {
+                            navigate(.updates)
+                            model.updates.driver.install()
+                        } label: {
+                            Label("Update available", systemImage: "arrow.down.circle")
+                                .lineLimit(1).fixedSize()  // One line; the status text beside it gives way instead.
+                        }.cacheAction(compact: true).help("Update to Cache \(version)")
+                    }
+                    CacheMenu(model: model, navigate: navigate)
+                }
             }
         } content: {
             VStack(spacing: 12) {
@@ -29,14 +40,8 @@ struct StatusView: View {
                     Button("Choose") { navigate(.folders) }
                         .cacheAction(compact: true).disabled(!model.canChooseFolders)
                 }
-                RowGroup(items: model.folders) { folder in
+                RowGroup(items: model.folders + (Preview.enabled ? Preview.folders : []), maximumRows: 4.5) { folder in
                     FolderRow(folder: folder) { model.openFolder(folder.localURL) }
-                }
-                if model.updates.driver.offersUpdate, let version = model.updates.driver.availableVersion {
-                    Button("Update to \(version)") {
-                        navigate(.updates)
-                        model.updates.driver.install()
-                    }.cacheAction(compact: true)
                 }
                 if model.phase == .needsAttention {
                     Button("View sync issues") { navigate(.activity) }

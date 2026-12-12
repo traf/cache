@@ -133,16 +133,28 @@ struct NoteRow: View {
 /// A single quiet surface for related rows, separated without inter-row gaps.
 struct RowGroup<Item: Identifiable, Content: View>: View {
     let items: [Item]
+    /// Rows shown before the group scrolls; a half row hints that there is more.
+    var maximumRows: CGFloat? = nil
     @ViewBuilder var content: (Item) -> Content
 
     var body: some View {
         if !items.isEmpty {
-            VStack(spacing: 0) {
+            let rows = VStack(spacing: 0) {
                 ForEach(items) { item in
                     content(item)
                     if item.id != items.last?.id {
                         Divider()
                     }
+                }
+            }
+            Group {
+                if let maximumRows, CGFloat(items.count) > maximumRows {
+                    // The half row already shows there's more, so no scroll bar over the checkmarks.
+                    ScrollView { rows }.frame(height: CacheTheme.groupedRowHeight * maximumRows)
+                        .scrollIndicators(.never)
+                        .softScrollEdge()
+                } else {
+                    rows
                 }
             }
             .cacheSurface(corner: CacheTheme.groupedCorner)
@@ -202,3 +214,14 @@ struct SyncDetails: View {
     }
 }
 
+
+extension View {
+    /// Fade rows into the scroll edge (macOS 26) instead of cutting them off.
+    @ViewBuilder func softScrollEdge() -> some View {
+        if #available(macOS 26, *) {
+            scrollEdgeEffectStyle(.soft, for: .vertical)
+        } else {
+            self
+        }
+    }
+}

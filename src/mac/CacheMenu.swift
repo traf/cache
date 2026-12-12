@@ -38,7 +38,7 @@ struct CacheMenu: View {
                 .frame(width: 18, height: 18)
         }
         .menuStyle(.button).menuIndicator(.hidden)
-        .cacheAction(shape: .circle)
+        .cacheAction(shape: .circle, compact: true)
         .help("More options").accessibilityLabel("More options")
         .alert("Quit Cache?", isPresented: $confirmQuit) {
             Button("Cancel", role: .cancel) {}

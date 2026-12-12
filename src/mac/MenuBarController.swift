@@ -122,6 +122,7 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func refresh() {
+        model.updates.checkInBackground()
         Task { await model.refresh() }
     }
 

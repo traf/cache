@@ -12,9 +12,9 @@ struct PanelPage<Header: View, Content: View, Footer: View>: View {
         VStack(alignment: .leading, spacing: 24) {
             // A page without a header starts its content at the top.
             if Header.self != EmptyView.self {
+                // Same column as the content below; only the top sits closer to the panel edge.
                 header()
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, CacheTheme.headerInset - CacheTheme.inset)
                     .padding(.top, CacheTheme.headerInset - CacheTheme.inset)
                     .layoutPriority(1)
             }

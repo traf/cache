@@ -87,6 +87,14 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         availableVersion = version
     }
 
+    /// Development preview only: offer a pretend update whose button does nothing but say so.
+    func preview(_ version: String) {
+        show(.available, "Cache \(version) is available. This is a local preview; nothing will download.", "Update now", action: { [weak self] in
+            self?.show(.failed, "Preview only. Nothing was downloaded or installed.", "Done", action: { [weak self] in self?.preview(version) })
+        })
+        availableVersion = version
+    }
+
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {}
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {}
 
