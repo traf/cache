@@ -28,4 +28,4 @@ Native, quiet and consistent. Use real state, short labels and generous spacing.
 
 ## Artwork
 
-`BrandIcon` owns sizing and optical margins. `cache-dark.png` is the shared product artwork, drawn by `swift scripts/mac/icon.swift src/mac/Resources/cache-dark.png` (edit the script, never the PNG); `cache-mark.svg` is the native menu-bar template. `build.py` creates the app icon. Keep asset metadata free of personal data and preserve third-party artwork rights. Official store artwork is reviewed separately by Umbrel.
+`BrandIcon` owns sizing and optical margins. `swift scripts/mac/icon.swift` draws all artwork as vectors at exact sizes, with the original's shape, colours and light: `cache-dark.png` (Dock), `cache-panel.png` and `@2x` (panel) and the Umbrel icon. Edit the script, never the PNGs; `cache-mark.svg` is the native menu-bar template. `build.py` creates the app icon. Keep asset metadata free of personal data and preserve third-party artwork rights. Official store artwork is reviewed separately by Umbrel.

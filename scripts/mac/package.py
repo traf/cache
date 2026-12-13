@@ -20,7 +20,7 @@ FILES = {
     *(f"Contents/Resources/Engine/{name}" for name in
       ("syncthing", "provenance.json", "LICENSE.txt", "AUTHORS.txt", "README.txt", "NOTICE.md")),
     *(f"Contents/Resources/Cache_CacheApp.bundle/Contents/Resources/{name}" for name in
-      ("cache-dark.png", "cache-mark.svg", "cacheignore")),
+      ("cache-dark.png", "cache-panel.png", "cache-panel@2x.png", "cache-mark.svg", "cacheignore")),
 }
 EXECUTABLES = ("Contents/MacOS/Cache", "Contents/Resources/Engine/syncthing")
 FRAMEWORK = "Contents/Frameworks/Sparkle.framework"

@@ -1,132 +1,139 @@
-// Draws Cache's app artwork as a sharp 1024 px PNG on Apple's macOS icon grid.
-// Usage: swift scripts/mac/icon.swift src/mac/Resources/cache-dark.png
+// Draws Cache's artwork as vectors, rendered straight at each output size so nothing is resampled.
+// Shape, colours and light are measured from the original artwork. Usage:
+//   swift scripts/mac/icon.swift
+// writes src/mac/Resources/cache-dark.png (1024 px Dock icon with margin and shadow),
+// cache-panel.png and @2x (48 and 96 px tile for the panel) and src/umbrel/web/icon.png (256 px tile).
 import AppKit
 
-let canvas: CGFloat = 1024
-let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
-let space = CGColorSpace(name: CGColorSpace.displayP3)!
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
 func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
-    CGColor(colorSpace: space, components: [CGFloat(hex >> 16 & 255) / 255, CGFloat(hex >> 8 & 255) / 255,
-                                            CGFloat(hex & 255) / 255, alpha])!
+    CGColor(colorSpace: srgb, components: [CGFloat(hex >> 16 & 255) / 255, CGFloat(hex >> 8 & 255) / 255,
+                                           CGFloat(hex & 255) / 255, alpha])!
 }
 
 func gradient(_ stops: [(CGColor, CGFloat)]) -> CGGradient {
-    CGGradient(colorsSpace: space, colors: stops.map(\.0) as CFArray, locations: stops.map(\.1))!
+    CGGradient(colorsSpace: srgb, colors: stops.map(\.0) as CFArray, locations: stops.map(\.1))!
 }
 
-/// Apple's icon grid: straight sides and 185 px corners on an 824 px tile.
-func iconShape(_ rect: CGRect) -> CGPath {
-    CGPath(roundedRect: rect, cornerWidth: 185, cornerHeight: 185, transform: nil)
-}
-
-/// Polygon with each corner rounded by its own radius. Points run clockwise from the top left.
-func rounded(_ corners: [(CGPoint, CGFloat)]) -> CGPath {
+/// Polygon with each corner rounded by its own radius, in tile units. Points run clockwise from the top left.
+func rounded(_ corners: [(CGFloat, CGFloat, CGFloat)]) -> CGPath {
     let path = CGMutablePath()
-    let count = corners.count
-    let start = corners[count - 1].0, first = corners[0].0
-    path.move(to: CGPoint(x: (start.x + first.x) / 2, y: (start.y + first.y) / 2))
-    for index in 0..<count {
-        let (corner, radius) = corners[index]
-        path.addArc(tangent1End: corner, tangent2End: corners[(index + 1) % count].0, radius: radius)
+    let points = corners.map { CGPoint(x: $0.0, y: $0.1) }
+    path.move(to: CGPoint(x: (points.last!.x + points[0].x) / 2, y: (points.last!.y + points[0].y) / 2))
+    for index in points.indices {
+        path.addArc(tangent1End: points[index], tangent2End: points[(index + 1) % points.count], radius: corners[index].2)
     }
     path.closeSubpath()
     return path
 }
 
-let back = rounded([
-    (CGPoint(x: 263, y: 300), 34), (CGPoint(x: 462, y: 300), 26), (CGPoint(x: 526, y: 352), 24),
-    (CGPoint(x: 747, y: 352), 34), (CGPoint(x: 747, y: 560), 0), (CGPoint(x: 263, y: 560), 0),
-])
-let front = rounded([
-    (CGPoint(x: 236, y: 404), 30), (CGPoint(x: 788, y: 404), 30),
-    (CGPoint(x: 752, y: 742), 38), (CGPoint(x: 272, y: 742), 38),
-])
+// Geometry in tile units (0...1), measured from the original.
+let tilePath = CGPath(roundedRect: CGRect(x: 0, y: 0, width: 1, height: 1), cornerWidth: 0.269, cornerHeight: 0.269, transform: nil)
+let back = rounded([(0.203, 0.246, 0.06), (0.430, 0.246, 0.035), (0.520, 0.292, 0.035),
+                    (0.785, 0.292, 0.06), (0.785, 0.62, 0), (0.203, 0.62, 0)])
+let front = rounded([(0.153, 0.370, 0.055), (0.845, 0.370, 0.055), (0.770, 0.785, 0.07), (0.228, 0.785, 0.07)])
 
-let context = CGContext(data: nil, width: Int(canvas), height: Int(canvas), bitsPerComponent: 8, bytesPerRow: 0,
-                        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-// Draw in top-left coordinates, matching design tools.
-context.translateBy(x: 0, y: canvas)
-context.scaleBy(x: 1, y: -1)
+/// Draw the tile into `context`, whose coordinates are already one tile unit per point, top-left origin.
+func drawTile(_ context: CGContext, pixelsPerUnit: CGFloat) {
+    func fill(_ path: CGPath, _ shade: CGGradient, _ top: CGFloat, _ bottom: CGFloat) {
+        context.saveGState(); context.addPath(path); context.clip()
+        context.drawLinearGradient(shade, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
+        context.restoreGState()
+    }
+    func glow(_ path: CGPath, _ center: CGPoint, _ radius: CGSize, _ tint: CGColor) {
+        context.saveGState(); context.addPath(path); context.clip()
+        context.translateBy(x: center.x, y: center.y); context.scaleBy(x: 1, y: radius.height / radius.width)
+        context.drawRadialGradient(gradient([(tint, 0), (tint.copy(alpha: 0)!, 1)]), startCenter: .zero, startRadius: 0,
+                                   endCenter: .zero, endRadius: radius.width, options: [])
+        context.restoreGState()
+    }
+    /// A shape blurred by `blur` tile units: drawn off-canvas so only its offset shadow lands in place.
+    func soft(_ shape: CGPath, _ tint: CGColor, blur: CGFloat, within clip: CGPath, stroke: CGFloat? = nil) {
+        context.saveGState(); context.addPath(clip); context.clip()
+        context.setShadow(offset: CGSize(width: 0, height: -4 * pixelsPerUnit), blur: blur * pixelsPerUnit, color: tint)
+        context.translateBy(x: 0, y: -4)
+        if let stroke {
+            context.addPath(shape); context.setLineWidth(stroke); context.setStrokeColor(color(0x000000)); context.strokePath()
+        } else {
+            context.addPath(shape); context.setFillColor(color(0x000000)); context.fillPath()
+        }
+        context.restoreGState()
+    }
+    /// A band of light just inside the shape's edge. Never thinner than one pixel, so small sizes stay crisp.
+    func rim(_ path: CGPath, _ width: CGFloat, _ shade: CGGradient, _ top: CGFloat, _ bottom: CGFloat) {
+        let width = max(width, 1 / pixelsPerUnit)
+        context.saveGState(); context.addPath(path); context.clip()
+        context.addPath(path.copy(strokingWithWidth: width * 2, lineCap: .round, lineJoin: .round, miterLimit: 10)); context.clip()
+        context.drawLinearGradient(shade, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
+        context.restoreGState()
+    }
 
-func fill(_ path: CGPath, _ shade: CGGradient, from top: CGFloat, to bottom: CGFloat) {
+    // Tile: soft graphite, lighter at the top, with a glassy light edge.
+    fill(tilePath, gradient([(color(0x2C2C2E), 0), (color(0x252526), 0.2), (color(0x1D1D1E), 0.55), (color(0x121213), 1)]), 0, 1)
+    // A soft glassy light just inside the edge, then a dark outline that defines the tile on any background.
+    soft(tilePath, color(0xFFFFFF, 0.10), blur: 0.035, within: tilePath, stroke: 0.02)
+    rim(tilePath, 0.005, gradient([(color(0x000000, 0.8), 0), (color(0x000000, 0.8), 1)]), 0, 1)
+    // Violet light pooling under the folder, brightest along its lower edge.
+    glow(tilePath, CGPoint(x: 0.5, y: 0.79), CGSize(width: 0.42, height: 0.10), color(0x6E66CC, 0.50))
+    glow(tilePath, CGPoint(x: 0.5, y: 0.785), CGSize(width: 0.30, height: 0.035), color(0x9890E8, 0.45))
+
+    // Back folder.
+    fill(back, gradient([(color(0x6A6B72), 0), (color(0x4B4C53), 0.35), (color(0x3E3F45), 1)]), 0.246, 0.62)
+    rim(back, 0.007, gradient([(color(0xFFFFFF, 0.55), 0), (color(0xFFFFFF, 0.14), 0.5)]), 0.246, 0.62)
+
+    // Front folder: frosted glass with a violet dome of light and a lit lower edge.
     context.saveGState()
-    context.addPath(path)
-    context.clip()
-    context.drawLinearGradient(shade, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
+    context.setShadow(offset: CGSize(width: 0, height: -0.008 * pixelsPerUnit), blur: 0.03 * pixelsPerUnit, color: color(0x000000, 0.45))
+    context.addPath(front); context.setFillColor(color(0x40404A)); context.fillPath()
     context.restoreGState()
+    fill(front, gradient([(color(0x7A7A83), 0), (color(0x63636C), 0.22), (color(0x45454F), 0.5), (color(0x383842), 0.75), (color(0x3A3A46), 1)]), 0.370, 0.785)
+    // The violet dome: a soft arc of light, brightest along its top, darker beneath.
+    soft(CGPath(ellipseIn: CGRect(x: 0.28, y: 0.46, width: 0.44, height: 0.21), transform: nil), color(0x7470D0, 0.55), blur: 0.05, within: front)
+    soft(CGPath(ellipseIn: CGRect(x: 0.32, y: 0.565, width: 0.36, height: 0.14), transform: nil), color(0x2C2C36, 0.35), blur: 0.05, within: front)
+    glow(front, CGPoint(x: 0.5, y: 0.80), CGSize(width: 0.34, height: 0.08), color(0x8A84DC, 0.40))
+    soft(front, color(0xFFFFFF, 0.18), blur: 0.015, within: front, stroke: 0.01)
+    rim(front, 0.008, gradient([(color(0xFFFFFF, 0.6), 0), (color(0xFFFFFF, 0.3), 0.5), (color(0xE0DCFF, 0.6), 1)]), 0.370, 0.785)
 }
 
-func glow(_ center: CGPoint, radius: CGSize, _ tint: CGColor) {
-    context.saveGState()
-    context.translateBy(x: center.x, y: center.y)
-    context.scaleBy(x: 1, y: radius.height / radius.width)
-    context.drawRadialGradient(gradient([(tint, 0), (tint.copy(alpha: 0)!, 1)]), startCenter: .zero, startRadius: 0,
-                               endCenter: .zero, endRadius: radius.width, options: [])
-    context.restoreGState()
+/// Render at an exact pixel size. With a margin, the tile sits on Apple's icon grid with a soft shadow.
+func render(pixels: Int, margin: Bool) -> Data {
+    let size = CGFloat(pixels)
+    let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.translateBy(x: 0, y: size)
+    context.scaleBy(x: 1, y: -1)
+    let inset = margin ? size * 100 / 1024 : 0
+    let unit = size - inset * 2
+    context.translateBy(x: inset, y: inset)
+    context.scaleBy(x: unit, y: unit)
+    if margin {
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: -size * 10 / 1024), blur: size * 28 / 1024, color: color(0x000000, 0.35))
+        context.addPath(tilePath); context.setFillColor(color(0x1F1F20)); context.fillPath()
+        context.restoreGState()
+    }
+    drawTile(context, pixelsPerUnit: unit)
+    let data = NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
+    // Drop the EXIF and text chunks AppKit adds; the release audit rejects embedded metadata.
+    var clean = data.prefix(8)
+    var offset = 8
+    while offset + 12 <= data.count {
+        let length = data[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+        let kind = String(decoding: data[offset + 4..<offset + 8], as: UTF8.self)
+        if !["eXIf", "tEXt", "iTXt", "zTXt"].contains(kind) { clean += data[offset..<offset + 12 + length] }
+        offset += 12 + length
+    }
+    return Data(clean)
 }
 
-/// A light rim drawn just inside the shape's edge.
-func rim(_ path: CGPath, width: CGFloat, _ shade: CGGradient, from top: CGFloat, to bottom: CGFloat) {
-    context.saveGState()
-    context.addPath(path)
-    context.clip()
-    context.addPath(path.copy(strokingWithWidth: width * 2, lineCap: .round, lineJoin: .round, miterLimit: 10))
-    context.clip()
-    context.drawLinearGradient(shade, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [])
-    context.restoreGState()
+for (path, pixels, margin) in [("src/mac/Resources/cache-dark.png", 1024, true),
+                               ("src/mac/Resources/cache-panel.png", 48, false),
+                               ("src/mac/Resources/cache-panel@2x.png", 96, false),
+                               ("src/umbrel/web/icon.png", 256, false)] {
+    let target = CommandLine.arguments.count > 1 ? URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(URL(fileURLWithPath: path).lastPathComponent)
+                                                 : root.appendingPathComponent(path)
+    try render(pixels: pixels, margin: margin).write(to: target)
+    print("Drew \(target.path)")
 }
-
-// Tile
-let tilePath = iconShape(tile)
-context.saveGState()
-context.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: color(0x000000, 0.35))
-context.addPath(tilePath)
-context.setFillColor(color(0x141416))
-context.fillPath()
-context.restoreGState()
-fill(tilePath, gradient([(color(0x1E1E21), 0), (color(0x111113), 0.55), (color(0x0B0B0D), 1)]), from: tile.minY, to: tile.maxY)
-rim(tilePath, width: 3, gradient([(color(0xFFFFFF, 0.22), 0), (color(0xFFFFFF, 0.06), 0.5), (color(0xFFFFFF, 0.1), 1)]),
-    from: tile.minY, to: tile.maxY)
-
-// Glow beneath the folder
-context.saveGState()
-context.addPath(tilePath)
-context.clip()
-glow(CGPoint(x: 512, y: 742), radius: CGSize(width: 330, height: 90), color(0x6E66C8, 0.42))
-context.restoreGState()
-
-// Back folder
-fill(back, gradient([(color(0x75757D), 0), (color(0x4A4A52), 1)]), from: 300, to: 560)
-rim(back, width: 2.5, gradient([(color(0xFFFFFF, 0.55), 0), (color(0xFFFFFF, 0.12), 0.6)]), from: 300, to: 560)
-
-// Front folder, with a soft shadow onto the back folder
-context.saveGState()
-context.setShadow(offset: CGSize(width: 0, height: -6), blur: 18, color: color(0x000000, 0.4))
-context.addPath(front)
-context.setFillColor(color(0x55555D))
-context.fillPath()
-context.restoreGState()
-fill(front, gradient([(color(0x74747D), 0), (color(0x44434E), 0.45), (color(0x25242E), 1)]), from: 404, to: 742)
-context.saveGState()
-context.addPath(front)
-context.clip()
-glow(CGPoint(x: 512, y: 575), radius: CGSize(width: 250, height: 125), color(0x5C55B0, 0.75))
-glow(CGPoint(x: 512, y: 760), radius: CGSize(width: 300, height: 80), color(0x8A82E0, 0.35))
-context.restoreGState()
-rim(front, width: 3, gradient([(color(0xFFFFFF, 0.6), 0), (color(0xFFFFFF, 0.22), 0.5), (color(0xD9D4FF, 0.55), 1)]),
-    from: 404, to: 742)
-
-let output = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "cache-dark.png")
-let png = NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
-// Drop the EXIF and text chunks AppKit adds; the release audit rejects embedded metadata.
-var clean = png.prefix(8)
-var offset = 8
-while offset + 12 <= png.count {
-    let size = png[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
-    let kind = String(decoding: png[offset + 4..<offset + 8], as: UTF8.self)
-    if !["eXIf", "tEXt", "iTXt", "zTXt"].contains(kind) { clean += png[offset..<offset + 12 + size] }
-    offset += 12 + size
-}
-try Data(clean).write(to: output)
-print("Drew \(output.path)")

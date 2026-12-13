@@ -6,7 +6,11 @@ import SwiftUI
 struct BrandIcon: View {
     var size: CGFloat = 72
 
-    private static let cacheImage = artwork("cache-dark", extension: "png")
+    private static let cacheImage: NSImage = {
+        // cache-panel.png and @2x load together and draw at their exact pixel sizes.
+        guard let image = Bundle.module.image(forResource: "cache-panel") else { preconditionFailure("Missing brand artwork: cache-panel") }
+        return image
+    }()
 
     private static let menuImages: [SyncPhase: NSImage] = {
         let source = artwork("cache-mark", extension: "svg")
@@ -39,8 +43,6 @@ struct BrandIcon: View {
     var body: some View {
         Image(nsImage: Self.cacheImage)
             .renderingMode(.original).resizable().scaledToFit()
-            // The app icon has a 10% transparent margin.
-            .frame(width: size * 1.25, height: size * 1.25)
             .frame(width: size, height: size)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Cache")

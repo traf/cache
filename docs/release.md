@@ -39,7 +39,7 @@ Before the Umbrel App Store submission:
 - Public `traf/cache` source. The Mac DMG, both signed appcasts and checksums are on the 1.0.0 release.
 - Public `linux/amd64` and `linux/arm64` images: run the **Companion image** workflow by hand, make the `ghcr.io/traf/cache` package public, then pin the tag and digest from its summary in Compose.
 - Website, repository, support and Mac download URLs point at the public repository and its latest release.
-- A real store PR URL in `submission`. Attach the logo (the 824 px tile of `cache-dark.png`); Umbrel makes the gallery.
+- A real store PR URL in `submission`. Attach the logo (`cache-dark.png`); Umbrel makes the gallery.
 - Passing current store lint with `--check-images`, using the complete store checkout.
 
 The current store lint reports only the unset image digest and empty `submission`, with no cross-app port conflict. `no-new-privileges` needs a short justification in the store PR. Never invent URLs or image digests to clear preparation errors.
