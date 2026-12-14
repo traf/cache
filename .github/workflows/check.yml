@@ -74,6 +74,9 @@ jobs:
           python3 tests/macs.py
           python3 tests/delivery.py
           python3 tests/access.py
+      - name: Check the store package against Umbrel's linter
+        if: matrix.platform == 'linux/amd64'
+        run: python3 scripts/umbrel-lint.py
       - name: Build a local fixture image
         run: |
           python3 scripts/fetch-engine.py --licenses

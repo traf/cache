@@ -32,17 +32,11 @@ Local evidence is not clean-device or App Store approval. CI has been prepared l
 - [ ] Keep upstream engine and Sparkle notices; review their advisories again at release time.
 - [ ] Review the final source snapshot, public commit metadata and exact Mac/container artifacts. Enable private vulnerability reporting when the repository becomes public.
 
-## Publication package
+## Official App Store
 
-Before the Umbrel App Store submission:
+Umbrel's official store is closed to new projects for now; they ask new apps to ship through a community store and to [request](https://github.com/getumbrel/umbrel-apps/issues/new?template=app-request.yml) inclusion once people rely on them. Cache ships through [its community store](umbrel.md#community-store) until then.
 
-- Public `traf/cache` source. The Mac DMG, both signed appcasts and checksums are on the 1.0.0 release.
-- Public `linux/amd64` and `linux/arm64` images: run the **Companion image** workflow by hand, make the `ghcr.io/traf/cache` package public, then pin the tag and digest from its summary in Compose.
-- Website, repository, support and Mac download URLs point at the public repository and its latest release.
-- A real store PR URL in `submission`. Attach the logo (`cache-dark.png`); Umbrel makes the gallery.
-- Passing current store lint with `--check-images`, using the complete store checkout.
-
-The current store lint reports only the unset image digest and empty `submission`, with no cross-app port conflict. `no-new-privileges` needs a short justification in the store PR. Never invent URLs or image digests to clear preparation errors.
+When submissions reopen, follow Umbrel's `umbrel-package-app` skill: app ID `cache`, no `icon` field, `gallery: []`, the store PR URL in `submission`, and a short justification for `no-new-privileges`. Never invent URLs or image digests to clear lint errors.
 
 ## Final review
 

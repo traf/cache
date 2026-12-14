@@ -58,6 +58,7 @@ def render(image, output):
     compose = app / "docker-compose.yml"
     replace_once(compose, "APP_HOST: cache_server_1", f"APP_HOST: {APP_ID}_server_1")
     replace_once(compose, prepare_umbrel.PLACEHOLDER, image)
+    replace_once(compose, "    # Intentionally fails closed until a reviewed multi-arch Cache image exists.\n", "")
     (output / "umbrel-app-store.yml").write_text(f'id: "{STORE_ID}"\nname: "traf"\n')
     (output / "README.md").write_text(README.format(repository=STORE_REPOSITORY))
     print(f"Rendered {APP_ID} {version} into {output}. Nothing published.")

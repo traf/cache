@@ -45,13 +45,12 @@ Switching from a private install: update each Mac to Cache 1.4 or later, uninsta
 
 ## Store validation
 
-In a disposable checkout of [umbrel-apps](https://github.com/getumbrel/umbrel-apps), copy the `cache` package to its root, install its tooling and run:
+Every check run renders the store package and lints it with Umbrel's own App Store linter, in a checkout of [umbrel-apps](https://github.com/getumbrel/umbrel-apps) pinned in `scripts/umbrel-lint.py`, so ports are checked against every official app. Only the empty `submission`, which community stores don't use, is allowed. To check a published image too:
 
 ```sh
-npm run lint:apps -- cache --check-images
-git diff --check
+python3 scripts/umbrel-lint.py --image ghcr.io/traf/cache:<version>@sha256:<digest> --check-images
 ```
 
-Use the complete current store checkout to detect cross-app port conflicts. Keep missing public images and submission metadata visible as errors during preparation; never invent values to make lint pass.
+Bump the pinned commit deliberately after reading what changed in Umbrel's packaging rules.
 
 References: [packaging](https://github.com/getumbrel/umbrel-apps/blob/master/.agents/skills/umbrel-package-app/SKILL.md) · [verification](https://github.com/getumbrel/umbrel-apps/blob/master/.agents/skills/umbrel-test-app/SKILL.md)
